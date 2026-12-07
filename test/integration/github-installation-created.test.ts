@@ -87,6 +87,36 @@ describe('GitHub installation created webhook', () => {
     ).resolves.toEqual({ count: 0 })
     await expect(connections.externalAuthorization('17')).resolves.toEqual(authorization)
   })
+  it('[spec: github-adapter/github-installation-created] does not restore an installation whose deletion arrived first', async () => {
+    const now = Date.now()
+    const connections = new D1GitHubConnections(env.DB, new D1RuntimeState(env.DB))
+    await env.DB.prepare(
+      `INSERT INTO github_connection_binding
+          (broker_reference, owner_subject, github_user_id, github_login, display_name, scopes_json, status, created_at, updated_at)
+         VALUES ('github:18', '18', 18, 'late', 'Late', '[]', 'active', ?, ?)`,
+    )
+      .bind(now, now)
+      .run()
+    const deleted = {
+      action: 'deleted',
+      installation: { id: 404, updated_at: '2027-01-15T09:00:00.000Z' },
+      sender: { id: 18 },
+    }
+
+    await handleGitHubWebhook({ request: await signed('deleted-404', deleted), secret, connections })
+    await handleGitHubWebhook({
+      request: await signed(
+        'created-404',
+        installationCreated({ installationId: 404, accountLogin: 'gone', senderId: 18 }),
+      ),
+      secret,
+      connections,
+    })
+
+    await expect(
+      env.DB.prepare('SELECT COUNT(*) AS count FROM github_connection_context WHERE installation_id = 404').first(),
+    ).resolves.toEqual({ count: 0 })
+  })
 })
 
 function installationCreated(input: { installationId: number; accountLogin: string; senderId: number }) {

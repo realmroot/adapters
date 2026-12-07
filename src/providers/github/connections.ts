@@ -554,6 +554,19 @@ export class D1GitHubConnections implements GitHubConnectionStore {
             .bind(input.installationId)
             .first<{ brokerReference: string; eventRevision: number }>()
     if (!selected) {
+      // Installation IDs are never reused, so a deletion must also block a later-arriving creation.
+      if (input.type === 'deleted') {
+        await this.db
+          .prepare(
+            `INSERT INTO github_installation_lifecycle_cursor
+              (installation_id, provider_updated_at, delivery_id, deletion_terminal,
+               restrictive_suspension, restrictive_selection, updated_at)
+             VALUES (?, ?, ?, 1, 0, 0, ?)
+             ON CONFLICT(installation_id) DO UPDATE SET deletion_terminal = 1, updated_at = excluded.updated_at`,
+          )
+          .bind(input.installationId, input.providerUpdatedAt, input.deliveryId, Date.now())
+          .run()
+      }
       await this.recordCompletedLifecycleDelivery(input)
       return { event: null, completed: true }
     }
