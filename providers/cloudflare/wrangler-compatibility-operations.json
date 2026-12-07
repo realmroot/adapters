@@ -206,6 +206,195 @@
       "version": "4.158.0",
       "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.158.0/packages/deploy-helpers/src/preview/api.ts",
       "scopes": ["workers-scripts.write"]
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}",
+      "operationId": "wrangler-r2-get-bucket",
+      "officialOperationId": "r2-get-bucket",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/bucket.ts",
+      "scopes": ["workers-r2.read", "workers-r2.write"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}",
+      "operationId": "wrangler-r2-patch-bucket",
+      "officialOperationId": "r2-patch-bucket",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/bucket.ts",
+      "scopes": ["workers-r2.write"]
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/cors",
+      "operationId": "wrangler-r2-get-bucket-cors",
+      "officialOperationId": "r2-get-bucket-cors-policy",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/bucket.ts",
+      "scopes": ["workers-r2.read", "workers-r2.write"]
+    },
+    {
+      "method": "PUT",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/cors",
+      "operationId": "wrangler-r2-put-bucket-cors",
+      "officialOperationId": "r2-put-bucket-cors-policy",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/bucket.ts",
+      "scopes": ["workers-r2.write"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/cors",
+      "operationId": "wrangler-r2-delete-bucket-cors",
+      "officialOperationId": "r2-delete-bucket-cors-policy",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/bucket.ts",
+      "scopes": ["workers-r2.write"]
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/domains/custom",
+      "operationId": "wrangler-r2-list-custom-domains",
+      "officialOperationId": "r2-list-custom-domains",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/domain.ts",
+      "scopes": ["workers-r2.read", "workers-r2.write"]
+    },
+    {
+      "method": "POST",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/domains/custom",
+      "operationId": "wrangler-r2-add-custom-domain",
+      "officialOperationId": "r2-add-custom-domain",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/domain.ts",
+      "scopes": ["workers-r2.write"]
+    },
+    {
+      "method": "PUT",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/domains/custom/{domain}",
+      "operationId": "wrangler-r2-edit-custom-domain",
+      "officialOperationId": "r2-edit-custom-domain-settings",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/domain.ts",
+      "scopes": ["workers-r2.write"]
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/domains/managed",
+      "operationId": "wrangler-r2-get-managed-domain",
+      "officialOperationId": "r2-get-bucket-public-policy",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/domain.ts",
+      "scopes": ["workers-r2.read", "workers-r2.write"]
+    },
+    {
+      "method": "PUT",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/domains/managed",
+      "operationId": "wrangler-r2-put-managed-domain",
+      "officialOperationId": "r2-put-bucket-public-policy",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/domain.ts",
+      "scopes": ["workers-r2.write"]
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/lifecycle",
+      "operationId": "wrangler-r2-get-bucket-lifecycle",
+      "officialOperationId": "r2-get-bucket-lifecycle-configuration",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/bucket.ts",
+      "scopes": ["workers-r2.read", "workers-r2.write"]
+    },
+    {
+      "method": "PUT",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/lifecycle",
+      "operationId": "wrangler-r2-put-bucket-lifecycle",
+      "officialOperationId": "r2-put-bucket-lifecycle-configuration",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/bucket.ts",
+      "scopes": ["workers-r2.write"]
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/local-uploads",
+      "operationId": "wrangler-r2-get-bucket-local-uploads",
+      "officialOperationId": "r2-get-bucket-local-uploads-configuration",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/local-uploads.ts",
+      "scopes": ["workers-r2.read", "workers-r2.write"]
+    },
+    {
+      "method": "PUT",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/local-uploads",
+      "operationId": "wrangler-r2-put-bucket-local-uploads",
+      "officialOperationId": "r2-put-bucket-local-uploads-configuration",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/local-uploads.ts",
+      "scopes": ["workers-r2.write"]
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/lock",
+      "operationId": "wrangler-r2-get-bucket-lock",
+      "officialOperationId": "r2-get-bucket-lock-configuration",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/bucket.ts",
+      "scopes": ["workers-r2.read", "workers-r2.write"]
+    },
+    {
+      "method": "PUT",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/lock",
+      "operationId": "wrangler-r2-put-bucket-lock",
+      "officialOperationId": "r2-put-bucket-lock-configuration",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/bucket.ts",
+      "scopes": ["workers-r2.write"]
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_key}",
+      "operationId": "wrangler-r2-get-object",
+      "officialOperationId": "r2-get-object",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/object.ts",
+      "scopes": ["workers-r2.read", "workers-r2.write"]
+    },
+    {
+      "method": "PUT",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_key}",
+      "operationId": "wrangler-r2-put-object",
+      "officialOperationId": "r2-put-object",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/object.ts",
+      "scopes": ["workers-r2.write"]
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/sippy",
+      "operationId": "wrangler-r2-get-bucket-sippy",
+      "officialOperationId": "r2-get-bucket-sippy-config",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/sippy.ts",
+      "scopes": ["workers-r2.read", "workers-r2.write"]
+    },
+    {
+      "method": "PUT",
+      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/sippy",
+      "operationId": "wrangler-r2-put-bucket-sippy",
+      "officialOperationId": "r2-put-bucket-sippy-config",
+      "version": "4.169.1",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.169.1/packages/wrangler/src/r2/helpers/sippy.ts",
+      "scopes": ["workers-r2.write"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/accounts/{account_id}/workers/workers/{worker_id}",
+      "operationId": "wrangler-workers-patch-preview-base-config",
+      "officialOperationId": "editWorker",
+      "version": "4.158.0",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.158.0/packages/deploy-helpers/src/preview/api.ts",
+      "scopes": ["workers-scripts.write"]
     }
   ]
 }

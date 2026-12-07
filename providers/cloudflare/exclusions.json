@@ -2317,76 +2317,6 @@
     },
     {
       "method": "GET",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}",
-      "operationId": "r2-get-bucket",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "PATCH",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}",
-      "operationId": "r2-patch-bucket",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "GET",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/cors",
-      "operationId": "r2-get-bucket-cors-policy",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "PUT",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/cors",
-      "operationId": "r2-put-bucket-cors-policy",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "DELETE",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/cors",
-      "operationId": "r2-delete-bucket-cors-policy",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "GET",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/domains/custom",
-      "operationId": "r2-list-custom-domains",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "POST",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/domains/custom",
-      "operationId": "r2-add-custom-domain",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "PUT",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/domains/custom/{domain}",
-      "operationId": "r2-edit-custom-domain-settings",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "GET",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/domains/managed",
-      "operationId": "r2-get-bucket-public-policy",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "PUT",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/domains/managed",
-      "operationId": "r2-put-bucket-public-policy",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "GET",
       "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/jobs",
       "operationId": "r2-list-bucket-jobs",
       "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
@@ -2401,78 +2331,8 @@
     },
     {
       "method": "GET",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/lifecycle",
-      "operationId": "r2-get-bucket-lifecycle-configuration",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "PUT",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/lifecycle",
-      "operationId": "r2-put-bucket-lifecycle-configuration",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "GET",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/local-uploads",
-      "operationId": "r2-get-bucket-local-uploads-configuration",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "PUT",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/local-uploads",
-      "operationId": "r2-put-bucket-local-uploads-configuration",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "GET",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/lock",
-      "operationId": "r2-get-bucket-lock-configuration",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "PUT",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/lock",
-      "operationId": "r2-put-bucket-lock-configuration",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "GET",
       "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/objects",
       "operationId": "r2-list-objects",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "GET",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_key}",
-      "operationId": "r2-get-object",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "PUT",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_key}",
-      "operationId": "r2-put-object",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "GET",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/sippy",
-      "operationId": "r2-get-bucket-sippy-config",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "PUT",
-      "path": "/accounts/{account_id}/r2/buckets/{bucket_name}/sippy",
-      "operationId": "r2-put-bucket-sippy-config",
       "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
       "permissionGroups": null
     },
@@ -3528,13 +3388,6 @@
       "method": "PATCH",
       "path": "/accounts/{account_id}/workers/services/{service_name}/environments/{environment_name}/settings",
       "operationId": "worker-script-environment-patch-settings",
-      "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
-      "permissionGroups": null
-    },
-    {
-      "method": "PATCH",
-      "path": "/accounts/{account_id}/workers/workers/{worker_id}",
-      "operationId": "editWorker",
       "reason": "Cloudflare OpenAPI does not declare an API token permission group; OAuth authority cannot be proven.",
       "permissionGroups": null
     },

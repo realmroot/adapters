@@ -18,8 +18,8 @@ describe('generated Cloudflare OpenAPI', () => {
     expect(source.commit).toMatch(/^[a-f0-9]{40}$/)
     expect(source.openapiSha256).toMatch(/^[a-f0-9]{64}$/)
     expect(catalog.sha256).toBe(createHash('sha256').update(JSON.stringify(catalog.scopes)).digest('hex'))
-    expect(cloudflareOperations).toHaveLength(2681)
-    expect(exclusions.operations).toHaveLength(626)
+    expect(cloudflareOperations).toHaveLength(2702)
+    expect(exclusions.operations).toHaveLength(605)
     const additiveCompatibilityOperations = wranglerCompatibility.operations.filter(
       (operation: { officialOperationId?: string }) => !operation.officialOperationId,
     )
@@ -186,6 +186,48 @@ describe('generated Cloudflare OpenAPI', () => {
         version: '4.158.0',
       })
     }
+  })
+})
+
+describe('generated Cloudflare OpenAPI Wrangler storage routes', () => {
+  it('[spec: cloudflare-adapter/cloudflare-native-tool-discovery] publishes the R2 and Worker base-config operations Wrangler calls', async () => {
+    const openapi = await json('public/cloudflare/openapi.json')
+    const r2Read = ['workers-r2.read', 'workers-r2.write']
+    const r2Write = ['workers-r2.write']
+    const bucket = '/accounts/{account_id}/r2/buckets/{bucket_name}'
+    const expected = [
+      ['GET', bucket, r2Read],
+      ['PATCH', bucket, r2Write],
+      ['GET', `${bucket}/cors`, r2Read],
+      ['PUT', `${bucket}/cors`, r2Write],
+      ['DELETE', `${bucket}/cors`, r2Write],
+      ['GET', `${bucket}/domains/custom`, r2Read],
+      ['POST', `${bucket}/domains/custom`, r2Write],
+      ['PUT', `${bucket}/domains/custom/{domain}`, r2Write],
+      ['GET', `${bucket}/domains/managed`, r2Read],
+      ['PUT', `${bucket}/domains/managed`, r2Write],
+      ['GET', `${bucket}/lifecycle`, r2Read],
+      ['PUT', `${bucket}/lifecycle`, r2Write],
+      ['GET', `${bucket}/local-uploads`, r2Read],
+      ['PUT', `${bucket}/local-uploads`, r2Write],
+      ['GET', `${bucket}/lock`, r2Read],
+      ['PUT', `${bucket}/lock`, r2Write],
+      ['GET', `${bucket}/objects/{object_key}`, r2Read],
+      ['PUT', `${bucket}/objects/{object_key}`, r2Write],
+      ['GET', `${bucket}/sippy`, r2Read],
+      ['PUT', `${bucket}/sippy`, r2Write],
+      ['PATCH', '/accounts/{account_id}/workers/workers/{worker_id}', ['workers-scripts.write']],
+    ] as const
+
+    for (const [method, path, scopes] of expected) {
+      expect(cloudflareOperations.find((operation) => operation.method === method && operation.path === path)).toEqual(
+        expect.objectContaining({ method, path, scopes }),
+      )
+      expect(openapi.paths[path]?.[method.toLowerCase()].security).toEqual(
+        scopes.map((scope) => ({ realmrootOidc: [scope] })),
+      )
+    }
+    expect(cloudflareOperations.some((operation) => operation.path.endsWith('/r2/temp-access-credentials'))).toBe(false)
   })
 })
 
