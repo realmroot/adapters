@@ -54,6 +54,15 @@ Feature: Cloudflare OAuth REST adapter
     And Wrangler can resolve the Agent-facing user and approved Cloudflare accounts without a personal API token
     And personal membership roles are omitted because the command runs as the Agent rather than the controller
 
+  @journey:cloudflare-wrangler-account-resolution @entrypoint:http
+  Scenario: Wrangler resolves the approved account without a configured account ID
+    Given the Agent has approved Cloudflare account read authority
+    And neither CLOUDFLARE_ACCOUNT_ID nor a configured account_id is set
+    When Wrangler looks up the memberships of its credential through the adapter
+    Then each Cloudflare account the Provider credential can read is returned as an accepted membership
+    And personal membership roles and permissions are omitted
+    And without account read authority the adapter answers with an insufficient-scope challenge for it
+
   @journey:cloudflare-audit-privacy @entrypoint:http
   Scenario: Cloudflare transport audit excludes credentials and business payloads
     When a Cloudflare operation completes

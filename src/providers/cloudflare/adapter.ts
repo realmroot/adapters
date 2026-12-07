@@ -8,6 +8,7 @@ import type { CloudflareCredential, CloudflareOAuthProvider, D1CloudflareCredent
 import { type CloudflareOperation, cloudflareOperations } from './operation-permissions.js'
 
 type Operation = CloudflareOperation
+type CloudflareAccountPage = { result: { id: string; name: string }[] } & Record<string, unknown>
 
 export type CloudflareAdapterDependencies = {
   authenticator: RealmrootAuthenticator
@@ -138,21 +139,7 @@ export function createCloudflareAdapter(
       })
     })
     app.get('/cloudflare/accounts', async (c) => {
-      const principal = await dependencies.authenticator.authenticate(c.req.raw, resource)
-      const requiredScope = 'account-settings.read'
-      if (!principal.scopes.has(requiredScope))
-        throw insufficientScope(`The Agent token does not authorize ${requiredScope}.`, [[requiredScope]])
-      const provider = await credential(principal.subject)
-      if (!provider.scopes.includes(requiredScope))
-        throw forbidden('The Cloudflare OAuth grant does not authorize account discovery.')
-      const upstream = new URL(config.cloudflareApiOrigin)
-      upstream.pathname = `${upstream.pathname.replace(/\/$/, '')}/accounts`
-      upstream.search = new URL(c.req.url).search
-      const response = await request(upstream, {
-        headers: { authorization: `Bearer ${provider.accessToken}` },
-        redirect: 'manual',
-        signal: AbortSignal.timeout(15_000),
-      })
+      const response = await accounts(c.req.raw)
       return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,
@@ -160,11 +147,23 @@ export function createCloudflareAdapter(
       })
     })
     app.get('/cloudflare/memberships', async (c) => {
-      const principal = await dependencies.authenticator.authenticate(c.req.raw, resource)
-      const hasApprovedScope = [...principal.scopes].some((scope) => scope in cloudflareManifest.scopes)
-      if (!hasApprovedScope)
-        throw forbidden('The Agent token has no approved Cloudflare authority for CLI membership lookup.')
-      return c.json({ success: true, errors: [], messages: [], result: [], result_info: { count: 0 } })
+      const response = await accounts(c.req.raw)
+      if (!response.ok) {
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: sanitizedHeaders(response.headers, removedResponseHeaders),
+        })
+      }
+      const page = (await response.json()) as CloudflareAccountPage
+      return c.json({
+        ...page,
+        result: page.result.map((account) => ({
+          id: account.id,
+          status: 'accepted',
+          account: { id: account.id, name: account.name },
+        })),
+      })
     })
     app.all('/cloudflare/*', async (c) => {
       if (c.req.path === '/cloudflare/openapi.json') return c.notFound()
@@ -221,6 +220,24 @@ export function createCloudflareAdapter(
         statusText: response.statusText,
         headers: sanitizedHeaders(response.headers, removedResponseHeaders),
       })
+    })
+  }
+
+  async function accounts(inbound: Request) {
+    const principal = await dependencies.authenticator.authenticate(inbound, resource)
+    const requiredScope = 'account-settings.read'
+    if (!principal.scopes.has(requiredScope))
+      throw insufficientScope(`The Agent token does not authorize ${requiredScope}.`, [[requiredScope]])
+    const provider = await credential(principal.subject)
+    if (!provider.scopes.includes(requiredScope))
+      throw forbidden('The Cloudflare OAuth grant does not authorize account discovery.')
+    const upstream = new URL(config.cloudflareApiOrigin)
+    upstream.pathname = `${upstream.pathname.replace(/\/$/, '')}/accounts`
+    upstream.search = new URL(inbound.url).search
+    return request(upstream, {
+      headers: { authorization: `Bearer ${provider.accessToken}` },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15_000),
     })
   }
 
