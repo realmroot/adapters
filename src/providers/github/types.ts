@@ -36,6 +36,9 @@ export interface GitHubConnectionProvider {
   exchangeUserCode(code: string): Promise<string>
   getUser(token: string): Promise<GitHubUser>
   listUserInstallations(token: string): Promise<GitHubInstallation[]>
-  newInstallationUrl(state: string): Promise<string>
+  /** The numeric ID of a GitHub user or organization, or null when no account has that login. */
+  accountId(token: string, login: string): Promise<number | null>
+  /** The App install page; a target account ID preselects that account. */
+  newInstallationUrl(state: string, targetId?: number): Promise<string>
   permissionUpdateUrl(installation: GitHubInstallation): string
 }

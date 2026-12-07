@@ -129,6 +129,32 @@ describe('GitHub account connection OAuth boundary', () => {
     )
   })
 
+  it('[spec: github-adapter/github-install-named-account] resolves an account and preselects it on the install page', async () => {
+    const provider = createGitHubConnectionProvider({
+      appId: '123',
+      privateKey: privateKey('pkcs8'),
+      clientId: 'client-id',
+      clientSecret: 'client-secret',
+      redirectUri: 'https://adapters.realmroot.dev/github/oauth/callback',
+      apiOrigin: 'https://api.github.test',
+      fetcher: async (input) => {
+        const url = String(input)
+        if (url.endsWith('/app')) return Response.json({ slug: 'realmroot', permissions: {} })
+        if (url.endsWith('/users/bonaysoft')) return Response.json({ id: 9001, login: 'bonaysoft' })
+        return Response.json({ message: 'Not Found' }, { status: 404 })
+      },
+    })
+
+    await expect(provider.accountId('user-token', 'bonaysoft')).resolves.toBe(9001)
+    await expect(provider.accountId('user-token', 'missing')).resolves.toBeNull()
+    await expect(provider.newInstallationUrl('install-state', 9001)).resolves.toBe(
+      'https://github.com/apps/realmroot/installations/new/permissions?suggested_target_id=9001&state=install-state',
+    )
+    await expect(provider.newInstallationUrl('install-state')).resolves.toBe(
+      'https://github.com/apps/realmroot/installations/new?state=install-state',
+    )
+  })
+
   it('loads selected repository membership with the installation context', async () => {
     const requests: string[] = []
     const provider = createGitHubConnectionProvider({

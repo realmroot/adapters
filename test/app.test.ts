@@ -515,6 +515,46 @@ describe('GitHub adapter contract', () => {
     expect(provider.installationToken).not.toHaveBeenCalled()
   })
 
+  it('[spec: github-adapter/github-identifier-exchange] runs a request against the installation its token names by identifier', async () => {
+    const provider = fakeProvider()
+    const connections = fakeConnections()
+    const context = (installationId: number, accountLogin: string) => ({
+      installationId,
+      accountLogin,
+      targetType: 'Organization',
+      scopes: ['issues:read', 'issues:write', 'metadata:read'],
+      repositorySelection: 'all' as const,
+      repositories: [],
+    })
+    connections.externalAuthorization = vi.fn(async () =>
+      authorizationWithContexts([context(42, 'realmroot'), context(43, 'bonaysoft')]),
+    )
+    const authenticate = (identifier: string) => ({
+      authenticate: vi.fn(async () => ({
+        ...principal,
+        authorizationDetails: [{ type: GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE, identifier }],
+      })),
+    })
+    const request = {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ color: '123456' }),
+    }
+
+    const response = await testApp({ provider, connections, authenticator: authenticate('BonaySoft') }).request(
+      '/github/repos/bonaysoft/example/labels/bug',
+      request,
+    )
+    expect(response.status).toBe(204)
+    expect(provider.installationToken).toHaveBeenCalledWith({ installationId: 43 })
+
+    const uncovered = await testApp({ provider, connections, authenticator: authenticate('elsewhere') }).request(
+      '/github/repos/elsewhere/example/labels/bug',
+      request,
+    )
+    expect(uncovered.status).toBe(403)
+  })
+
   it('[spec: github-adapter/github-operation-authority] rejects a token without an active external authorization', async () => {
     const provider = fakeProvider()
     const connections = fakeConnections()

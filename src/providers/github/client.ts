@@ -28,6 +28,7 @@ const installationRepositoriesSchema = z.object({
   total_count: z.number().int().nonnegative(),
   repositories: z.array(z.object({ id: z.number().int().positive(), full_name: z.string().min(1) })),
 })
+const accountSchema = z.object({ id: z.number().int().positive() })
 const appSchema = z.object({ slug: z.string().min(1), permissions: permissionsSchema })
 type GitHubApp = z.infer<typeof appSchema>
 
@@ -183,10 +184,27 @@ export function createGitHubConnectionProvider(
         })),
       )
     },
-    async newInstallationUrl(state) {
+    async accountId(token, login) {
+      const response = await fetcher(new URL(`/users/${encodeURIComponent(login)}`, input.apiOrigin), {
+        headers: {
+          accept: 'application/vnd.github+json',
+          authorization: `Bearer ${token}`,
+          'user-agent': userAgent,
+          'x-github-api-version': githubApiVersion,
+        },
+        signal: AbortSignal.timeout(10_000),
+      })
+      if (response.status === 404) return null
+      if (!response.ok) throw await providerFailure(response, `/users/${login}`)
+      return accountSchema.parse(await response.json()).id
+    },
+    async newInstallationUrl(state, targetId) {
       const response = await userRequest('/app', await appJwt())
       const app = appSchema.parse(await response.json())
-      const url = new URL(`https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new`)
+      const url = new URL(
+        `https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new${targetId ? '/permissions' : ''}`,
+      )
+      if (targetId) url.searchParams.set('suggested_target_id', String(targetId))
       url.searchParams.set('state', state)
       return url.toString()
     },
