@@ -20,6 +20,7 @@ installation through resource-oriented authorization details:
 {
   "type": "https://adapters.realmroot.dev/authorization-details/github-installation",
   "installation_id": "12345678",
+  "identifier": "saltbo",
   "account_login": "saltbo",
   "target_type": "User"
 }
@@ -37,6 +38,31 @@ metadata. The catalog returns the opaque detail above together with a separate
 human-facing display value: the GitHub account login is the Context label and
 the installation ID remains stable metadata. Realmroot and Toolbox never use
 the display label as authorization input.
+
+## Installations named by account
+
+Every installation detail the Adapter emits, in the catalog, in granted details,
+and in lifecycle events, carries `identifier`, the installation's account login.
+A request may name an installation by `identifier` alone, for an account the
+connection does not cover yet:
+
+```json
+{
+  "type": "https://adapters.realmroot.dev/authorization-details/github-installation",
+  "identifier": "bonaysoft"
+}
+```
+
+Subset checks, scope validation, and grant validation match such a detail by
+`identifier`, case-insensitively as GitHub compares logins. During
+authorization, when the controller's installations already include that
+account, the flow completes normally. Otherwise the Adapter resolves the login
+to its account ID and opens
+`https://github.com/apps/<slug>/installations/new/permissions?suggested_target_id=<id>`
+so GitHub preselects the account. The existing Setup URL and OAuth stages then
+complete with the new installation. An install on a different account, or a
+login GitHub does not know, ends the authorization with `access_denied` and a
+description naming the accounts.
 
 ## Installation permission upgrades
 

@@ -2,7 +2,10 @@ import { generateKeyPairSync } from 'node:crypto'
 import { Hono } from 'hono'
 import { describe, expect, it, vi } from 'vitest'
 import type { D1ExternalOAuthStore, ExternalOAuthIntent } from '../../src/core/external-oauth-store.js'
-import { GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE } from '../../src/providers/github/authorization-details.js'
+import {
+  GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE,
+  githubInstallationAuthorizationDetail,
+} from '../../src/providers/github/authorization-details.js'
 import { createGitHubProvider } from '../../src/providers/github/client.js'
 import type { D1GitHubConnections } from '../../src/providers/github/connections.js'
 import { createGitHubExternalAuthorization } from '../../src/providers/github/external-authorization.js'
@@ -39,6 +42,7 @@ describe('GitHub external authorization', () => {
           authorizationDetail: {
             type: GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE,
             installation_id: '701',
+            identifier: 'realmroot',
             account_login: 'realmroot',
             target_type: 'Organization',
             repository_selection: 'all',
@@ -166,6 +170,7 @@ describe('GitHub external authorization', () => {
         exchangeUserCode: vi.fn(async () => 'user-token'),
         getUser: vi.fn(async () => ({ id: 70, login: 'controller', name: 'Controller' })),
         listUserInstallations: vi.fn(async () => [installation]),
+        accountId: vi.fn(),
         newInstallationUrl: vi.fn(async () => 'https://github.com/apps/example/installations/new'),
         permissionUpdateUrl: vi.fn((installation: GitHubInstallation) => `${installation.htmlUrl}/permissions/update`),
       },
@@ -462,6 +467,152 @@ describe('GitHub external authorization', () => {
   })
 })
 
+describe('GitHub installation named by identifier', () => {
+  const requested = { type: GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE, identifier: 'bonaysoft' }
+  const existing = githubInstallation({ issues: 'write' })
+  const bonaysoft = {
+    ...githubInstallation({ issues: 'write' }),
+    id: 703,
+    htmlUrl: 'https://github.com/organizations/bonaysoft/settings/installations/703',
+    accountLogin: 'BonaySoft',
+  }
+
+  function external(installations: ReturnType<typeof githubInstallation>[]) {
+    const connection = githubConnection(installations)
+    const connections = {
+      upsertExternalAuthorization: vi.fn(async (_user: unknown, current: typeof installations) =>
+        current.map(connectionContext),
+      ),
+    }
+    return {
+      connection,
+      connections,
+      authorization: createGitHubExternalAuthorization({
+        origin: 'https://adapter.example',
+        connection,
+        connections: connections as unknown as D1GitHubConnections,
+        oauthStore: {} as D1ExternalOAuthStore,
+        scopes: ['metadata:read'],
+      }).authorization,
+    }
+  }
+
+  function complete(
+    authorization: ReturnType<typeof external>['authorization'],
+    overrides: Partial<ExternalOAuthIntent> = {},
+  ) {
+    return authorization.complete({
+      callbackUrl: 'https://adapter.example/github/oauth/callback?code=provider-code',
+      intent: { ...intent(), scopes: ['metadata:read', 'openid'], authorizationDetails: [requested], ...overrides },
+      nextProviderState: () => 'install-state',
+    })
+  }
+
+  it('[spec: github-adapter/github-install-named-account] completes when the named account already has the App', async () => {
+    const { authorization, connection } = external([existing, bonaysoft])
+
+    await expect(complete(authorization)).resolves.toMatchObject({
+      type: 'complete',
+      grant: {
+        authorizationDetails: [
+          expect.objectContaining({ installation_id: '701', identifier: 'realmroot' }),
+          expect.objectContaining({ installation_id: '703', identifier: 'BonaySoft' }),
+        ],
+      },
+    })
+    expect(connection.newInstallationUrl).not.toHaveBeenCalled()
+  })
+
+  it('[spec: github-adapter/github-install-named-account] sends the controller to install the App on the named account', async () => {
+    const { authorization, connection, connections } = external([existing])
+
+    await expect(complete(authorization)).resolves.toEqual({
+      type: 'continue',
+      providerState: 'install-state',
+      stage: 'install',
+      data: {},
+      url: 'https://github.com/apps/example/installations/new/permissions?suggested_target_id=9001&state=install-state',
+    })
+    expect(connection.accountId).toHaveBeenCalledWith('user-token', 'bonaysoft')
+    expect(connections.upsertExternalAuthorization).not.toHaveBeenCalled()
+  })
+
+  it('[spec: github-adapter/github-install-named-account] completes with the new installation after the install', async () => {
+    const { authorization } = external([existing, bonaysoft])
+
+    await expect(
+      complete(authorization, { providerStage: 'oauth-selected', providerData: { expectedInstallationId: 703 } }),
+    ).resolves.toMatchObject({
+      type: 'complete',
+      grant: {
+        authorizationDetails: expect.arrayContaining([
+          expect.objectContaining({ installation_id: '703', identifier: 'BonaySoft' }),
+        ]),
+      },
+    })
+  })
+
+  it('[spec: github-adapter/github-install-named-account] fails when the App was installed on another account', async () => {
+    const other = { ...bonaysoft, id: 704, accountLogin: 'someone-else' }
+    const { authorization, connections } = external([existing, other])
+
+    await expect(
+      complete(authorization, { providerStage: 'oauth-selected', providerData: { expectedInstallationId: 704 } }),
+    ).resolves.toEqual({
+      type: 'error',
+      error: 'access_denied',
+      description: 'The GitHub App was installed on someone-else, not on the requested account bonaysoft.',
+    })
+    expect(connections.upsertExternalAuthorization).not.toHaveBeenCalled()
+  })
+
+  it('[spec: github-adapter/github-install-named-account] fails when the named account does not exist', async () => {
+    const { authorization, connection } = external([existing])
+
+    await expect(
+      complete(authorization, {
+        authorizationDetails: [{ type: GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE, identifier: 'missing' }],
+      }),
+    ).resolves.toEqual({
+      type: 'error',
+      error: 'access_denied',
+      description: 'The GitHub account missing does not exist.',
+    })
+    expect(connection.newInstallationUrl).not.toHaveBeenCalled()
+  })
+
+  it('[spec: github-adapter/github-identifier-exchange] accepts identifier-only details matched against granted ones', async () => {
+    const contexts = [connectionContext(existing), connectionContext(bonaysoft)]
+    const authorization = createGitHubExternalAuthorization({
+      origin: 'https://adapter.example',
+      connection: {} as never,
+      connections: {
+        externalAuthorization: vi.fn(async () => ({ scopes: ['administration:read', 'metadata:read'], contexts })),
+      } as unknown as D1GitHubConnections,
+      oauthStore: {} as D1ExternalOAuthStore,
+      scopes: ['metadata:read'],
+    }).authorization
+    const granted = contexts.map(githubInstallationAuthorizationDetail)
+    const covered = [{ type: GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE, identifier: 'bonaysoft' }]
+    const uncovered = [{ type: GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE, identifier: 'elsewhere' }]
+    const conflicting = [
+      { type: GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE, installation_id: '701', identifier: 'bonaysoft' },
+    ]
+
+    expect(authorization.authorizationDetailsSubset?.({ requested: covered, granted })).toBe(true)
+    expect(authorization.authorizationDetailsSubset?.({ requested: uncovered, granted })).toBe(false)
+    expect(authorization.authorizationDetailsSubset?.({ requested: conflicting, granted })).toBe(false)
+    for (const validate of [authorization.validateScopes, authorization.validateGrant]) {
+      await expect(
+        validate?.({ subject: '70', scopes: ['metadata:read'], authorizationDetails: covered }),
+      ).resolves.toBe(true)
+      await expect(
+        validate?.({ subject: '70', scopes: ['metadata:read'], authorizationDetails: uncovered }),
+      ).resolves.toBe(false)
+    }
+  })
+})
+
 function githubInstallation(permissions: Record<string, 'read' | 'write'>) {
   return {
     id: 701,
@@ -481,8 +632,11 @@ function githubConnection(installations: ReturnType<typeof githubInstallation>[]
     exchangeUserCode: vi.fn(async () => 'user-token'),
     getUser: vi.fn(async () => ({ id: 70, login: 'controller', name: 'Controller' })),
     listUserInstallations: vi.fn(async () => installations),
-    newInstallationUrl: vi.fn(
-      async (state: string) => `https://github.com/apps/example/installations/new?state=${state}`,
+    accountId: vi.fn(async (_token: string, login: string) => (login === 'missing' ? null : 9001)),
+    newInstallationUrl: vi.fn(async (state: string, targetId?: number) =>
+      targetId
+        ? `https://github.com/apps/example/installations/new/permissions?suggested_target_id=${targetId}&state=${state}`
+        : `https://github.com/apps/example/installations/new?state=${state}`,
     ),
     permissionUpdateUrl: vi.fn(
       (installation: ReturnType<typeof githubInstallation>) => `${installation.htmlUrl}/permissions/update`,
