@@ -63,6 +63,16 @@ Feature: GitHub App adapter
     And equal-timestamp suspension, authority reduction, and deletion cannot be undone by an ambiguous expansion
     And subsequent token issuance and execution use the updated Adapter-owned authority
 
+  @journey:github-installation-created @entrypoint:http
+  Scenario: A new App installation by a connected GitHub user becomes a Context without reconnecting
+    Given a Realmroot owner has connected a GitHub account
+    When that GitHub user installs the App on another account and GitHub reports the new installation
+    Then the adapter verifies the delivery signature before changing installation context
+    And adds the installation, its granted scopes, and its repository selection as a Context of that connection
+    And records a resources-changed lifecycle event whose authority constraints include the new Context
+    And replaying the same GitHub delivery does not apply the event twice
+    But an installation made by a GitHub user without an active connection is ignored
+
   @journey:github-installation-resources @entrypoint:http
   Scenario: GitHub installation repository changes invalidate affected grants
     Given a Realmroot owner has connected a GitHub App installation

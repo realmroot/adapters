@@ -648,11 +648,11 @@ describe('GitHub adapter contract', () => {
 
   it('[spec: github-adapter/github-installation-lifecycle] exposes the signed lifecycle webhook before the proxy', async () => {
     const webhookSecret = 'github-webhook-secret'
-    const body = JSON.stringify({ action: 'created', installation: { id: 42 } })
+    const body = JSON.stringify({ action: 'future_action', installation: { id: 42 } })
     const response = await testApp({}, { githubWebhookSecret: webhookSecret }).request('/github/webhooks', {
       method: 'POST',
       headers: {
-        'X-GitHub-Delivery': 'delivery-created',
+        'X-GitHub-Delivery': 'delivery-future-action',
         'X-GitHub-Event': 'installation',
         'X-Hub-Signature-256': `sha256=${createHmac('sha256', webhookSecret).update(body).digest('hex')}`,
       },

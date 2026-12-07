@@ -44,7 +44,10 @@ work. Standard OAuth revocation is implemented.
 
 GitHub sends lifecycle deliveries to `/github/webhooks`. The adapter verifies
 `X-Hub-Signature-256`, durably deduplicates `X-GitHub-Delivery`, and updates
-GitHub-private installation authority. Unrelated event families are ignored.
+GitHub-private installation authority. An installation created by a connected
+GitHub user is added as a Context of that connection, so Realmroot sees it in the
+authorization-detail catalog without a reconnect. Unrelated event families are
+ignored.
 Realmroot does not receive GitHub lifecycle events or interpret GitHub fields;
 future exchanges fail as soon as the Adapter observes removed authority.
 

@@ -262,8 +262,10 @@ its callback for external resource authorization.
 Configure the GitHub App webhook URL as
 `https://adapters.realmroot.dev/github/webhooks`, select JSON payloads, and set
 `GITHUB_WEBHOOK_SECRET` to an App webhook secret of at least 32 characters. The
-adapter accepts only installation deletion, suspension, restoration, accepted
-permission changes, and installation repository add/remove lifecycle signals.
+adapter accepts only installation creation, deletion, suspension, restoration,
+accepted permission changes, and installation repository add/remove lifecycle
+signals. A created installation becomes a Context of the active connection whose
+GitHub user installed it; an installation by any other GitHub user is ignored.
 Lifecycle request bodies are limited to 1 MiB. The adapter orders state by the
 installation's GitHub `updated_at` value. Delivery GUIDs are idempotent event
 identities, never ordering values. When GitHub emits distinct changes with the
