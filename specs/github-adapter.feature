@@ -145,6 +145,7 @@ Feature: GitHub App adapter
     Then it advertises Git and GitHub CLI integrations with their supported executable names
     And each integration identifies the local broker protocol it requires
     And each integration names the authorization-detail field that selects the Context for a command's repository owner
+    And each integration gives the URL where a controller installs the GitHub App on an account that is not yet a Context
 
   @journey:github-native-tool-scope-challenge @entrypoint:http
   Scenario: GitHub reports the authority required by a rejected native request

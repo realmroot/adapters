@@ -76,10 +76,11 @@ describe('GitHub adapter contract', () => {
     const app = testApp()
     const response = await app.request('/github')
     const contextSelector = { target: 'repository_owner', authorizationDetailField: 'account_login' }
+    const newContextUrl = 'https://github.com/apps/realmroot-test/installations/new'
     await expect(response.json()).resolves.toMatchObject({
       toolIntegrations: [
-        { id: 'git', executables: ['git'], protocol: 'git-smart-http', contextSelector },
-        { id: 'gh', executables: ['gh'], protocol: 'github-http', contextSelector },
+        { id: 'git', executables: ['git'], protocol: 'git-smart-http', contextSelector, newContextUrl },
+        { id: 'gh', executables: ['gh'], protocol: 'github-http', contextSelector, newContextUrl },
       ],
     })
     const manifest = await app.request('/providers/github/manifest')
@@ -709,6 +710,7 @@ function fakeProvider(): GitHubProvider {
     appPermissions: vi.fn(
       async () => ({ contents: 'write', metadata: 'read', issues: 'write', pull_requests: 'write' }) as const,
     ),
+    appSlug: vi.fn(async () => 'realmroot-test'),
     openApiDocument: vi.fn(async () =>
       Response.json({
         openapi: '3.0.3',
