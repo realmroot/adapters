@@ -139,7 +139,7 @@ describe('GitHub lifecycle webhooks', () => {
   it('ignores unsupported installation actions after signature verification', async () => {
     const connections = lifecycleStore()
     await handleGitHubWebhook({
-      request: webhookRequest('installation', 'delivery-5', { action: 'created', installation: { id: 42 } }),
+      request: webhookRequest('installation', 'delivery-5', { action: 'future_action', installation: { id: 42 } }),
       secret,
       connections,
     })

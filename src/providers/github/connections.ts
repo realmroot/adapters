@@ -69,15 +69,29 @@ export interface GitHubConnectionStore {
 export type GitHubLifecycleChange = Readonly<{
   deliveryId: string
   fingerprint: string
-  type: 'deleted' | 'suspended' | 'restored' | 'resourcesChanged' | 'authorityChanged'
   installationId: number
   occurredAt: string
   providerUpdatedAt: number
-  scopes?: readonly string[]
-  repositorySelection?: 'all' | 'selected'
-  repositoriesAdded?: readonly GitHubRepositoryChange[]
-  repositoriesRemoved?: readonly GitHubRepositoryChange[]
-}>
+}> &
+  (
+    | Readonly<{
+        type: 'deleted' | 'suspended' | 'restored' | 'resourcesChanged' | 'authorityChanged'
+        scopes?: readonly string[]
+        repositorySelection?: 'all' | 'selected'
+        repositoriesAdded?: readonly GitHubRepositoryChange[]
+        repositoriesRemoved?: readonly GitHubRepositoryChange[]
+      }>
+    | Readonly<{
+        type: 'created'
+        installerId: number
+        accountLogin: string
+        targetType: string
+        scopes: readonly string[]
+        repositorySelection: 'all' | 'selected'
+        repositoriesAdded: readonly GitHubRepositoryChange[]
+        repositoriesRemoved?: undefined
+      }>
+  )
 
 type GitHubLifecycleEventCommon = Readonly<{
   id: string
@@ -517,20 +531,42 @@ export class D1GitHubConnections implements GitHubConnectionStore {
       }
     }
 
-    const selected = await this.db
-      .prepare(
-        `SELECT context.broker_reference AS brokerReference, context.installation_id AS installationId,
-                context.account_login AS accountLogin, context.target_type AS targetType, context.status,
-                context.scopes_json AS scopesJson, context.repository_selection AS repositorySelection,
-                binding.event_revision AS eventRevision
-         FROM github_connection_context AS context
-         INNER JOIN github_connection_binding AS binding
-           ON binding.broker_reference = context.broker_reference
-         WHERE context.installation_id = ?`,
-      )
-      .bind(input.installationId)
-      .first<LifecycleContext & { eventRevision: number }>()
+    const selected =
+      input.type === 'created'
+        ? await this.db
+            .prepare(
+              `SELECT broker_reference AS brokerReference, event_revision AS eventRevision
+               FROM github_connection_binding
+               WHERE github_user_id = ? AND status = 'active'
+                 AND NOT EXISTS (SELECT 1 FROM github_connection_context WHERE installation_id = ?)
+               ORDER BY updated_at DESC LIMIT 1`,
+            )
+            .bind(input.installerId, input.installationId)
+            .first<{ brokerReference: string; eventRevision: number }>()
+        : await this.db
+            .prepare(
+              `SELECT context.broker_reference AS brokerReference, binding.event_revision AS eventRevision
+               FROM github_connection_context AS context
+               INNER JOIN github_connection_binding AS binding
+                 ON binding.broker_reference = context.broker_reference
+               WHERE context.installation_id = ?`,
+            )
+            .bind(input.installationId)
+            .first<{ brokerReference: string; eventRevision: number }>()
     if (!selected) {
+      // Installation IDs are never reused, so a deletion must also block a later-arriving creation.
+      if (input.type === 'deleted') {
+        await this.db
+          .prepare(
+            `INSERT INTO github_installation_lifecycle_cursor
+              (installation_id, provider_updated_at, delivery_id, deletion_terminal,
+               restrictive_suspension, restrictive_selection, updated_at)
+             VALUES (?, ?, ?, 1, 0, 0, ?)
+             ON CONFLICT(installation_id) DO UPDATE SET deletion_terminal = 1, updated_at = excluded.updated_at`,
+          )
+          .bind(input.installationId, input.providerUpdatedAt, input.deliveryId, Date.now())
+          .run()
+      }
       await this.recordCompletedLifecycleDelivery(input)
       return { event: null, completed: true }
     }
@@ -566,7 +602,7 @@ export class D1GitHubConnections implements GitHubConnectionStore {
           ])
         : new Map<number, RepositoryLifecycleCursor>()
     const repositoryChanges = effectiveRepositoryChanges(input, repositoryCursors)
-    const nextContexts = contexts.flatMap((context) => {
+    const updatedContexts = contexts.flatMap((context) => {
       if (context.installationId !== input.installationId) return [context]
       if (input.type === 'deleted') return []
       const repositorySelection =
@@ -594,6 +630,12 @@ export class D1GitHubConnections implements GitHubConnectionStore {
         },
       ]
     })
+    const nextContexts =
+      input.type === 'created'
+        ? [...updatedContexts, createdContext(selected.brokerReference, input)].sort(
+            (left, right) => left.installationId - right.installationId,
+          )
+        : updatedContexts
     const activeContexts = nextContexts.filter((context) => context.status === 'active')
     const scopes = [...new Set(activeContexts.flatMap((context) => JSON.parse(context.scopesJson) as string[]))].sort()
     const authorizationDetails = activeContexts.map(githubInstallationAuthorizationDetail)
@@ -705,26 +747,70 @@ export class D1GitHubConnections implements GitHubConnectionStore {
       )
     } else {
       if (!nextSelected) throw new Error('The changed GitHub installation context is missing.')
-      statements.push(
-        this.db
-          .prepare(
-            `UPDATE github_connection_context
+      if (input.type === 'created') {
+        statements.push(
+          this.db
+            .prepare(
+              `INSERT INTO github_connection_context
+                (broker_reference, installation_id, account_login, target_type, created_at,
+                 status, scopes_json, updated_at, repository_selection)
+               SELECT ?, ?, ?, ?, ?, 'active', ?, ?, ? WHERE ${cursorMatches}`,
+            )
+            .bind(
+              selected.brokerReference,
+              input.installationId,
+              nextSelected.accountLogin,
+              nextSelected.targetType,
+              now,
+              nextSelected.scopesJson,
+              now,
+              nextSelected.repositorySelection,
+              input.installationId,
+              input.providerUpdatedAt,
+              selected.brokerReference,
+              revision,
+              input.deliveryId,
+            ),
+          ...nextSelected.repositories.map((repository) =>
+            this.db
+              .prepare(
+                `INSERT INTO github_connection_repository (installation_id, repository_id, full_name, updated_at)
+                 SELECT ?, ?, ?, ? WHERE ${cursorMatches}`,
+              )
+              .bind(
+                input.installationId,
+                repository.id,
+                repository.fullName,
+                now,
+                input.installationId,
+                input.providerUpdatedAt,
+                selected.brokerReference,
+                revision,
+                input.deliveryId,
+              ),
+          ),
+        )
+      } else
+        statements.push(
+          this.db
+            .prepare(
+              `UPDATE github_connection_context
              SET status = ?, scopes_json = ?, repository_selection = ?, updated_at = ?
              WHERE installation_id = ? AND ${cursorMatches}`,
-          )
-          .bind(
-            nextSelected.status,
-            nextSelected.scopesJson,
-            nextSelected.repositorySelection,
-            now,
-            input.installationId,
-            input.installationId,
-            input.providerUpdatedAt,
-            selected.brokerReference,
-            revision,
-            input.deliveryId,
-          ),
-      )
+            )
+            .bind(
+              nextSelected.status,
+              nextSelected.scopesJson,
+              nextSelected.repositorySelection,
+              now,
+              input.installationId,
+              input.installationId,
+              input.providerUpdatedAt,
+              selected.brokerReference,
+              revision,
+              input.deliveryId,
+            ),
+        )
       if (input.type === 'resourcesChanged') {
         for (const repository of repositoryChanges.removed) {
           statements.push(
@@ -982,6 +1068,22 @@ function nextRepositories(
   for (const repository of changes.removed) repositories.delete(repository.id)
   for (const repository of changes.added) repositories.set(repository.id, repository)
   return [...repositories.values()].sort((left, right) => left.id - right.id)
+}
+
+function createdContext(
+  brokerReference: string,
+  input: Extract<GitHubLifecycleChange, { type: 'created' }>,
+): LifecycleContext {
+  return {
+    brokerReference,
+    installationId: input.installationId,
+    accountLogin: input.accountLogin,
+    targetType: input.targetType,
+    status: 'active',
+    scopesJson: JSON.stringify(input.scopes),
+    repositorySelection: input.repositorySelection,
+    repositories: [...input.repositoriesAdded].sort((left, right) => left.id - right.id),
+  }
 }
 
 function matchesInstallation(input: GitHubLifecycleChange) {

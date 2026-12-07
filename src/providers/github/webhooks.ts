@@ -16,12 +16,24 @@ const installationEventSchema = z.object({
   action: z.enum(['deleted', 'suspend', 'unsuspend', 'new_permissions_accepted']),
   installation: installationSchema,
 })
+const repositorySchema = z.object({ id: z.number().int().positive(), full_name: z.string().min(1) })
+const installationCreatedEventSchema = z.object({
+  action: z.literal('created'),
+  installation: installationSchema.extend({
+    account: z.object({ login: z.string().min(1) }),
+    target_type: z.string().min(1),
+    permissions: z.record(z.string(), permissionAccessSchema),
+    repository_selection: z.enum(['all', 'selected']),
+  }),
+  repositories: z.array(repositorySchema).default([]),
+  sender: z.object({ id: z.number().int().positive() }),
+})
 const repositoriesEventSchema = z.object({
   action: z.enum(['added', 'removed']),
   installation: installationSchema,
   repository_selection: z.enum(['all', 'selected']),
-  repositories_added: z.array(z.object({ id: z.number().int().positive(), full_name: z.string().min(1) })),
-  repositories_removed: z.array(z.object({ id: z.number().int().positive(), full_name: z.string().min(1) })),
+  repositories_added: z.array(repositorySchema),
+  repositories_removed: z.array(repositorySchema),
 })
 
 const maxWebhookBodyBytes = 1024 * 1024
@@ -69,6 +81,27 @@ function lifecycleChange(
   if (eventName === 'installation') {
     const decoded = parseJson(body)
     const action = z.object({ action: z.string() }).parse(decoded).action
+    if (action === 'created') {
+      const payload = installationCreatedEventSchema.parse(decoded)
+      const { installation } = payload
+      return {
+        deliveryId,
+        fingerprint,
+        type: 'created',
+        installationId: installation.id,
+        occurredAt: installation.updated_at,
+        providerUpdatedAt: Date.parse(installation.updated_at),
+        installerId: payload.sender.id,
+        accountLogin: installation.account.login,
+        targetType: installation.target_type,
+        scopes: permissionsToScopes(installation.permissions),
+        repositorySelection: installation.repository_selection,
+        repositoriesAdded:
+          installation.repository_selection === 'selected'
+            ? payload.repositories.map((repository) => ({ id: repository.id, fullName: repository.full_name }))
+            : [],
+      }
+    }
     if (!installationEventSchema.shape.action.options.includes(action as never)) return
     const payload = installationEventSchema.parse(decoded)
     const occurredAt =
@@ -81,7 +114,7 @@ function lifecycleChange(
       suspend: 'suspended',
       unsuspend: 'restored',
       new_permissions_accepted: 'authorityChanged',
-    }[payload.action] as GitHubLifecycleChange['type']
+    }[payload.action] as Exclude<GitHubLifecycleChange['type'], 'created'>
     const scopes =
       type === 'authorityChanged'
         ? permissionsToScopes(z.record(z.string(), permissionAccessSchema).parse(payload.installation.permissions))
