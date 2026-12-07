@@ -42,6 +42,7 @@ describe('GitHub external authorization', () => {
           authorizationDetail: {
             type: GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE,
             installation_id: '701',
+            identifier: 'realmroot',
             account_login: 'realmroot',
             target_type: 'Organization',
             repository_selection: 'all',
@@ -514,8 +515,8 @@ describe('GitHub installation named by identifier', () => {
       type: 'complete',
       grant: {
         authorizationDetails: [
-          expect.objectContaining({ installation_id: '701', account_login: 'realmroot' }),
-          expect.objectContaining({ installation_id: '703', account_login: 'BonaySoft' }),
+          expect.objectContaining({ installation_id: '701', identifier: 'realmroot' }),
+          expect.objectContaining({ installation_id: '703', identifier: 'BonaySoft' }),
         ],
       },
     })
@@ -545,7 +546,7 @@ describe('GitHub installation named by identifier', () => {
       type: 'complete',
       grant: {
         authorizationDetails: expect.arrayContaining([
-          expect.objectContaining({ installation_id: '703', account_login: 'BonaySoft' }),
+          expect.objectContaining({ installation_id: '703', identifier: 'BonaySoft' }),
         ]),
       },
     })

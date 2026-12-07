@@ -13,6 +13,7 @@ export function githubInstallationAuthorizationDetail(context: GitHubInstallatio
   return {
     type: GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE,
     installation_id: String(context.installationId),
+    identifier: context.accountLogin,
     account_login: context.accountLogin,
     target_type: context.targetType,
     repository_selection: context.repositorySelection,

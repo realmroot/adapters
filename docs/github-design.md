@@ -20,6 +20,7 @@ installation through resource-oriented authorization details:
 {
   "type": "https://adapters.realmroot.dev/authorization-details/github-installation",
   "installation_id": "12345678",
+  "identifier": "saltbo",
   "account_login": "saltbo",
   "target_type": "User"
 }
@@ -40,8 +41,13 @@ the display label as authorization input.
 
 ## Installations named by account
 
-A request may name an installation by `identifier` alone, the account login,
-including an account the connection does not cover yet:
+Every installation detail the Adapter emits, in the catalog, in granted details,
+and in lifecycle events, carries `identifier`, the installation's account login.
+Realmroot core (realmroot/realmroot#282) and the `realmroot` CLI from v0.7.1
+match a stored detail to the catalog when every member it stores is unchanged,
+so details stored before `identifier` was added keep matching. A CLI older than
+v0.7.1 still matches by exact JSON and must be upgraded. A request may name an installation by `identifier` alone, for an account the
+connection does not cover yet:
 
 ```json
 {
@@ -50,11 +56,8 @@ including an account the connection does not cover yet:
 }
 ```
 
-Subset checks, scope validation, and grant validation match such a detail's
-`identifier` against a granted installation's `account_login`,
-case-insensitively as GitHub compares logins. Emitted details do not carry
-`identifier`: Realmroot keys Contexts and Agent grants by each detail's exact
-JSON, so a new field on emitted details would detach every existing grant. During
+Subset checks, scope validation, and grant validation match such a detail by
+`identifier`, case-insensitively as GitHub compares logins. During
 authorization, when the controller's installations already include that
 account, the flow completes normally. Otherwise the Adapter resolves the login
 to its account ID and opens
