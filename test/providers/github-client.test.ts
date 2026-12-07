@@ -35,6 +35,7 @@ describe('GitHub provider HTTP boundary', () => {
 
     await expect(provider.appPermissions()).resolves.toEqual({ metadata: 'read', issues: 'write' })
     await expect(provider.appPermissions()).resolves.toEqual({ metadata: 'read', issues: 'write' })
+    await expect(provider.appSlug()).resolves.toBe('realmroot')
     const token = await provider.installationToken({
       installationId: 42,
       repositories: ['example'],
@@ -89,7 +90,7 @@ describe('GitHub provider HTTP boundary', () => {
     }
 
     await createGitHubProvider(input).appPermissions()
-    await createGitHubProvider(input).appPermissions()
+    await expect(createGitHubProvider(input).appSlug()).resolves.toBe('realmroot')
 
     expect(seen.filter((request) => request.url === '/app')).toHaveLength(1)
   })

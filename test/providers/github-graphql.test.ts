@@ -234,6 +234,7 @@ describe('GitHub GraphQL compatibility', () => {
 function fakeProvider(response: Response): GitHubProvider {
   return {
     appPermissions: vi.fn(),
+    appSlug: vi.fn(),
     openApiDocument: vi.fn(),
     installationToken: vi.fn(),
     request: vi.fn(async () => response),

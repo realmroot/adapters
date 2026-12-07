@@ -80,23 +80,24 @@ export function createGitHubAdapter(
       )
     })
 
-    app.get('/github', (c) =>
-      c.json(
+    app.get('/github', async (c) => {
+      const newContextUrl = `https://github.com/apps/${encodeURIComponent(await provider.appSlug())}/installations/new`
+      return c.json(
         {
           resource,
           serviceDescription: `${resource}/openapi.json`,
           authorizationModel: 'external',
           toolIntegrations: [
-            { id: 'git', executables: ['git'], protocol: 'git-smart-http', contextSelector },
-            { id: 'gh', executables: ['gh'], protocol: 'github-http', contextSelector },
+            { id: 'git', executables: ['git'], protocol: 'git-smart-http', contextSelector, newContextUrl },
+            { id: 'gh', executables: ['gh'], protocol: 'github-http', contextSelector, newContextUrl },
           ],
         },
         200,
         {
           Link: `<${resource}/openapi.json>; rel="service-desc"; type="application/vnd.oai.openapi+json"`,
         },
-      ),
-    )
+      )
+    })
 
     app.post('/github/webhooks', async (c) => {
       if (!config.githubWebhookSecret || !dependencies.connections) {
@@ -445,6 +446,7 @@ function unavailableProvider(): GitHubProvider {
   }
   return {
     appPermissions: unavailable,
+    appSlug: unavailable,
     openApiDocument: unavailable,
     installationToken: unavailable,
     request: unavailable,

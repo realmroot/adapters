@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { failedDependency } from '../../core/problem.js'
 import { githubOpenApiSource } from './openapi-paths.js'
 import { installationPermissions } from './permissions.js'
-import type { GitHubConnectionProvider, GitHubPermissions, GitHubProvider } from './types.js'
+import type { GitHubConnectionProvider, GitHubProvider } from './types.js'
 
 const githubApiVersion = '2026-03-10'
 const userAgent = 'realmroot-adapters/0.1'
@@ -29,6 +29,7 @@ const installationRepositoriesSchema = z.object({
   repositories: z.array(z.object({ id: z.number().int().positive(), full_name: z.string().min(1) })),
 })
 const appSchema = z.object({ slug: z.string().min(1), permissions: permissionsSchema })
+type GitHubApp = z.infer<typeof appSchema>
 
 type GitHubClientInput = {
   appId: string
@@ -43,17 +44,22 @@ type GitHubClientInput = {
 export function createGitHubProvider(input: GitHubClientInput): GitHubProvider {
   const fetcher = input.fetcher ?? fetch
   const appJwt = createAppJwt(input)
-  let permissionRequest: Promise<GitHubPermissions> | undefined
+  let appRequest: Promise<GitHubApp> | undefined
+  const app = () => {
+    appRequest ??= readApp().catch((error: unknown) => {
+      appRequest = undefined
+      throw error
+    })
+    return appRequest
+  }
 
   return {
-    appPermissions() {
-      permissionRequest ??= readAppPermissions()
-        .then(installationPermissions)
-        .catch((error: unknown) => {
-          permissionRequest = undefined
-          throw error
-        })
-      return permissionRequest
+    async appPermissions() {
+      return installationPermissions((await app()).permissions)
+    },
+
+    async appSlug() {
+      return (await app()).slug
     },
 
     async openApiDocument() {
@@ -85,22 +91,20 @@ export function createGitHubProvider(input: GitHubClientInput): GitHubProvider {
     },
   }
 
-  async function readAppPermissions() {
-    const cacheKey = new Request(
-      `https://cache.realmroot.invalid/github/apps/${encodeURIComponent(input.appId)}/permissions`,
-    )
+  async function readApp(): Promise<GitHubApp> {
+    const cacheKey = new Request(`https://cache.realmroot.invalid/github/apps/${encodeURIComponent(input.appId)}`)
     const cached = await input.cache?.match(cacheKey)
-    if (cached) return permissionsSchema.parse(await cached.json())
+    if (cached) return appSchema.parse(await cached.json())
     const response = await githubRequest(new Request(new URL('/app', input.apiOrigin)), await appJwt())
-    const permissions = appSchema.parse(await response.json()).permissions
+    const { slug, permissions } = appSchema.parse(await response.json())
     if (input.cache) {
       const write = input.cache.put(
         cacheKey,
-        Response.json(permissions, { headers: { 'cache-control': 'public, max-age=10' } }),
+        Response.json({ slug, permissions }, { headers: { 'cache-control': 'public, max-age=10' } }),
       )
       input.waitUntil ? input.waitUntil(write) : await write
     }
-    return permissions
+    return { slug, permissions }
   }
 
   async function githubRequest(request: Request, token: string, requireSuccess = true, mode: 'api' | 'git' = 'api') {

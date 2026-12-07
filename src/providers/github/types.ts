@@ -10,6 +10,8 @@ export type GitHubInstallationTokenRequest = Readonly<{
 export interface GitHubProvider {
   /** The App's permissions that an installation can grant; account permissions are excluded. */
   appPermissions(): Promise<GitHubPermissions>
+  /** The App's URL slug, as in https://github.com/apps/<slug>. */
+  appSlug(): Promise<string>
   openApiDocument(): Promise<Response>
   installationToken(input: GitHubInstallationTokenRequest): Promise<string>
   request(request: Request, installationToken: string, mode?: 'api' | 'git'): Promise<Response>
