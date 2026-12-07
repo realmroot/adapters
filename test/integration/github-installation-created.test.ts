@@ -56,10 +56,7 @@ describe('GitHub installation created webhook', () => {
       type: 'resourcesChanged',
       brokerReference: 'github:17',
       revision: 1,
-      authorizationDetails: [
-        { installation_id: '401' },
-        { installation_id: '402', identifier: 'bonaysoft', account_login: 'bonaysoft' },
-      ],
+      authorizationDetails: [{ installation_id: '401' }, { installation_id: '402', account_login: 'bonaysoft' }],
       authorityConstraints: [
         { authorizationDetails: [{ installation_id: '401' }], scopes: ['metadata:read'] },
         {
