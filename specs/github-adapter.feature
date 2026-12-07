@@ -198,6 +198,14 @@ Feature: GitHub App adapter
     When a written body contains a Realmroot attribution marker
     Then the adapter rejects the request before calling GitHub
 
+  @journey:github-attributed-body-edit @entrypoint:http
+  Scenario: An Agent edits a body that carries its own attribution
+    Given the Agent created a GitHub item whose body ends with the Agent's attribution footer
+    When the Agent writes back the body it read, with its own changes above the footer
+    Then the adapter replaces that trailing footer with the Agent's current attribution before calling GitHub
+    And the body carries exactly one attribution footer
+    But a footer that names another Agent, or a marker anywhere else in the body, is still rejected
+
   @journey:provider-isolation @entrypoint:architecture
   Scenario: Provider adapters remain independently maintainable
     Given each Provider implementation owns its routes, storage, permission translation, and transformations

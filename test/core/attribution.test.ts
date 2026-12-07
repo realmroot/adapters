@@ -38,4 +38,37 @@ describe('Agent attribution', () => {
       ),
     ).toThrow('reserved Realmroot attribution marker')
   })
+
+  it('[spec: github-adapter/github-attributed-body-edit] replaces its own trailing footer when a read body is written back', () => {
+    const created = attributedBody('Original body', principal, display, 'request-1')
+    const edited = attributedBody(
+      `${created.replace('Original body', 'Edited body')}\n`,
+      principal,
+      display,
+      'request-2',
+    )
+
+    expect(edited).toBe(attributedBody('Edited body', principal, display, 'request-2'))
+    expect(edited.match(/data-realmroot-agent/g)).toHaveLength(1)
+    expect(attributedBody(created.replace('Original body', ''), principal, display, 'request-2')).toBe(
+      attributedBody('', principal, display, 'request-2'),
+    )
+    expect(attributedBody(created.replaceAll('\n', '\r\n'), principal, display, 'request-2')).toBe(
+      attributedBody('Original body', principal, display, 'request-2'),
+    )
+  })
+
+  it('[spec: github-adapter/github-attributed-body-edit] still rejects another Agent footer and markers above the footer', () => {
+    const other = { ...principal, actor: { ...principal.actor, subject: 'agt_other' } }
+    const foreign = attributedBody('Original body', other, display, 'request-1')
+    expect(() => attributedBody(foreign, principal, display, 'request-2')).toThrow(
+      'reserved Realmroot attribution marker',
+    )
+    const own = attributedBody('Original body', principal, display, 'request-1')
+    expect(() => attributedBody(`<!-- realmroot-agent: forged -->\n${own}`, principal, display, 'request-2')).toThrow(
+      'reserved Realmroot attribution marker',
+    )
+  })
 })
+
+const display = { name: 'Agent', picture: 'https://example.com/a.png', identityUrl: 'https://example.com/agent' }
