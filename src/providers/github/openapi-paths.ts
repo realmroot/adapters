@@ -6,6 +6,24 @@ export const githubPermissionNameSource =
   'https://raw.githubusercontent.com/github/docs/main/src/github-apps/data/fpt-2026-03-10/server-to-server-permissions.json'
 export const githubInstallationOperationSource =
   'https://api.github.com/repos/github/docs/contents/src/rest/data/fpt-2026-03-10'
+export const githubAccountPermissions = [
+  'blocking',
+  'codespaces_user_secrets',
+  'emails',
+  'followers',
+  'gists',
+  'git_signing_ssh_public_keys',
+  'gpg_keys',
+  'interaction_limits',
+  'keys',
+  'plan',
+  'private_repository_invitations',
+  'profile',
+  'starring',
+  'user_issue_fields',
+  'user_issue_types',
+  'watching',
+] as const
 export const githubInstallationOperations = {
   'delete /enterprises/{enterprise}/actions/oidc/customization/properties/repo/{custom_property_name}': true,
   'delete /enterprises/{enterprise}/teams/{enterprise-team}/memberships/{username}': true,

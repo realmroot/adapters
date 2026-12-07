@@ -25,7 +25,7 @@ describe('GitHub provider HTTP boundary', () => {
     closeServer = () => new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
   })
 
-  it('reads App permissions, mints a full installation token, and transparently forwards GitHub HTTP', async () => {
+  it('reads installation-grantable App permissions, mints a full installation token, and transparently forwards GitHub HTTP', async () => {
     const provider = createGitHubProvider({
       appId: '123',
       privateKey: privateKey('pkcs8'),
@@ -207,7 +207,9 @@ async function route(request: IncomingMessage, response: ServerResponse, seen: S
   })
   response.setHeader('content-type', 'application/json')
   if (request.url === '/app') {
-    response.end(JSON.stringify({ slug: 'realmroot', permissions: { metadata: 'read', issues: 'write' } }))
+    response.end(
+      JSON.stringify({ slug: 'realmroot', permissions: { emails: 'read', metadata: 'read', issues: 'write' } }),
+    )
     return
   }
   if (request.url === '/app/installations/42/access_tokens') {
