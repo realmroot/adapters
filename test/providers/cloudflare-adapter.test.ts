@@ -63,8 +63,45 @@ describe('Cloudflare adapter', () => {
       success: true,
       result: { id: 'agent-1', email: 'agent-1@agents.realmroot.dev' },
     })
-    const memberships = await app.request('/cloudflare/memberships')
-    await expect(memberships.json()).resolves.toMatchObject({ success: true, result: [] })
+  })
+
+  it('[spec: cloudflare-adapter/cloudflare-wrangler-account-resolution] lists approved accounts as memberships without roles', async () => {
+    const upstream = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      expect(request.url).toBe('https://api.cloudflare.com/client/v4/accounts?page=1&per_page=50')
+      expect(request.headers.get('authorization')).toBe('Bearer provider-access')
+      return Response.json({
+        success: true,
+        errors: [],
+        messages: [],
+        result: [{ id: 'account-1', name: 'Realmroot', settings: { enforce_twofactor: false } }],
+        result_info: { page: 1, per_page: 50, count: 1, total_count: 1, total_pages: 1 },
+      })
+    })
+    const { app } = fixture({ upstream, principal: principal(['account-settings.read']) })
+
+    const response = await app.request('/cloudflare/memberships?page=1&per_page=50')
+
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      errors: [],
+      messages: [],
+      result: [{ id: 'account-1', status: 'accepted', account: { id: 'account-1', name: 'Realmroot' } }],
+      result_info: { page: 1, per_page: 50, count: 1, total_count: 1, total_pages: 1 },
+    })
+  })
+
+  it('[spec: cloudflare-adapter/cloudflare-wrangler-account-resolution] reports the account authority membership lookup needs', async () => {
+    const { app, credential } = fixture({ principal: principal(['dns.write']) })
+
+    const response = await app.request('/cloudflare/memberships')
+
+    expect(response.status).toBe(403)
+    expect(response.headers.get('www-authenticate')).toBe(
+      'DPoP error="insufficient_scope", scope="account-settings.read"',
+    )
+    expect(credential).not.toHaveBeenCalled()
   })
 
   it('[spec: cloudflare-adapter/cloudflare-wrangler-token-verification] lists accounts with account read authority', async () => {
