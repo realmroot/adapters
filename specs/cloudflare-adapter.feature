@@ -37,6 +37,8 @@ Feature: Cloudflare OAuth REST adapter
     And Wrangler-required Cloudflare routes missing from the official schema are explicitly pinned and scoped
     And Wrangler can inspect, deploy, and delete a Worker through the broker
     And Wrangler can create, update, inspect, and delete a Worker Preview through the broker
+    And Wrangler can read and change an R2 bucket's configuration, custom domains, and objects through the broker
+    And Wrangler can change a Worker's Preview base config through the broker
 
   @journey:cloudflare-native-tool-scope-challenge @entrypoint:http
   Scenario: Cloudflare reports the authority required by a rejected native request

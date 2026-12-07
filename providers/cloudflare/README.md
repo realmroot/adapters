@@ -29,9 +29,9 @@ publishes only operations whose OAuth scope alternatives can be proven.
 Current pinned inventory:
 
 - official operations: 3,286;
-- published OAuth operations: 2,681, including Wrangler-required routes pinned
+- published OAuth operations: 2,702, including Wrangler-required routes pinned
   in `wrangler-compatibility-operations.json`;
-- fail-closed exclusions: 626;
+- fail-closed exclusions: 605;
 - Restish OpenAPI size: about 6.3 MB.
 
 Wrangler routes missing from the pinned schema, such as the Worker Previews API
@@ -39,6 +39,16 @@ used by `wrangler preview`, are pinned in `wrangler-compatibility-operations.jso
 with the Wrangler version that calls them and the scopes of the matching
 Workers operations (`workers-scripts.read`, `workers-scripts.write`, or
 `workers-tail.read` to read; `workers-scripts.write` to change).
+
+Official routes that Wrangler calls but whose schema declares no permission
+group are pinned the same way with `officialOperationId`, which replaces their
+exclusion. These are the R2 bucket configuration, custom and managed domain,
+and object routes, scoped as Cloudflare documents the Workers R2 Storage Read
+and Write groups (`workers-r2.read` or `workers-r2.write` to read;
+`workers-r2.write` to change), and the Worker `PATCH` that
+`wrangler preview base-config` sends (`workers-scripts.write`, like the
+Worker's `PUT`). R2 temporary access credentials stay excluded because they
+mint S3 credentials that outlive the Agent token.
 
 `exclusions.json` records every unpublished method, path, operation ID,
 permission metadata, and reason. Most exclusions have no `x-api-token-group`;
