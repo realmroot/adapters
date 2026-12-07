@@ -8,6 +8,7 @@ export type GitHubInstallationTokenRequest = Readonly<{
 }>
 
 export interface GitHubProvider {
+  /** The App's permissions that an installation can grant; account permissions are excluded. */
   appPermissions(): Promise<GitHubPermissions>
   openApiDocument(): Promise<Response>
   installationToken(input: GitHubInstallationTokenRequest): Promise<string>

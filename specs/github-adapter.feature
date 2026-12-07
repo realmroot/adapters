@@ -24,6 +24,16 @@ Feature: GitHub App adapter
     Then the adapter keeps one stable external subject for the owner
     And replaces the installation authorization details with the newly authorized set
 
+  @journey:github-account-center-reconnect @entrypoint:http
+  Scenario: Updating GitHub authorization picks up App installations added since the last connection
+    Given a Realmroot owner connected a GitHub account with several App installations
+    And the owner has since installed the App on another organization
+    When the owner updates the GitHub authorization from Account Center, requesting every advertised scope
+    Then the authorization completes without a permission review
+    And the installation authorization details are replaced by every current installation, including the new one
+    And the Resource advertises only scopes that an App installation can grant
+    But GitHub account permissions, which only user access tokens carry, are not advertised
+
   @journey:github-installation-permission-upgrade @entrypoint:http
   Scenario: Authorization resumes after a GitHub installation permission upgrade
     Given an existing GitHub App installation lacks a newly requested permission

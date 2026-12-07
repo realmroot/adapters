@@ -1,9 +1,12 @@
+import { generateKeyPairSync } from 'node:crypto'
 import { Hono } from 'hono'
 import { describe, expect, it, vi } from 'vitest'
 import type { D1ExternalOAuthStore, ExternalOAuthIntent } from '../../src/core/external-oauth-store.js'
 import { GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE } from '../../src/providers/github/authorization-details.js'
+import { createGitHubProvider } from '../../src/providers/github/client.js'
 import type { D1GitHubConnections } from '../../src/providers/github/connections.js'
 import { createGitHubExternalAuthorization } from '../../src/providers/github/external-authorization.js'
+import { permissionsToScopes } from '../../src/providers/github/permissions.js'
 import type { GitHubInstallation } from '../../src/providers/github/types.js'
 
 describe('GitHub external authorization', () => {
@@ -229,6 +232,106 @@ describe('GitHub external authorization', () => {
         ],
       },
     })
+  })
+
+  it('[spec: github-adapter/github-account-center-reconnect] picks up a new installation when Account Center requests every advertised scope', async () => {
+    const provider = createGitHubProvider({
+      appId: '123',
+      privateKey: generateKeyPairSync('rsa', { modulusLength: 2048 })
+        .privateKey.export({ type: 'pkcs8', format: 'pem' })
+        .toString(),
+      apiOrigin: 'https://api.github.test',
+      fetcher: vi.fn(async () =>
+        Response.json({ slug: 'realmroot', permissions: { emails: 'read', issues: 'write', metadata: 'read' } }),
+      ),
+    })
+    const advertisedScopes = permissionsToScopes(await provider.appPermissions())
+    const userInstallation = {
+      ...githubInstallation({ issues: 'write' }),
+      id: 701,
+      htmlUrl: 'https://github.com/settings/installations/701',
+      accountLogin: 'controller',
+      targetType: 'User',
+    }
+    const orgInstallation = { ...githubInstallation({ issues: 'write' }), id: 702 }
+    const newOrgInstallation = {
+      ...githubInstallation({ issues: 'write' }),
+      id: 703,
+      htmlUrl: 'https://github.com/organizations/bonaysoft/settings/installations/703',
+      accountLogin: 'bonaysoft',
+    }
+    const installations = [userInstallation, orgInstallation, newOrgInstallation]
+    const connections = {
+      upsertExternalAuthorization: vi.fn(async (_user: unknown, current: typeof installations) =>
+        current.map((installation) => ({
+          installationId: installation.id,
+          accountLogin: installation.accountLogin,
+          targetType: installation.targetType,
+          scopes: permissionsToScopes(installation.permissions),
+          repositorySelection: installation.repositorySelection,
+          repositories: [],
+        })),
+      ),
+    }
+    const external = createGitHubExternalAuthorization({
+      origin: 'https://adapter.example',
+      connection: githubConnection(installations),
+      connections: connections as unknown as D1GitHubConnections,
+      oauthStore: {} as D1ExternalOAuthStore,
+      scopes: advertisedScopes,
+    })
+
+    const result = await external.authorization.complete({
+      callbackUrl: 'https://adapter.example/github/oauth/callback?code=provider-code',
+      intent: { ...intent(), scopes: ['openid', 'offline_access', ...external.authorization.scopes.slice(2)] },
+      nextProviderState: () => 'next-state',
+    })
+
+    expect(result).toMatchObject({
+      type: 'complete',
+      grant: {
+        authorizationDetails: [
+          expect.objectContaining({ installation_id: '701', account_login: 'controller' }),
+          expect.objectContaining({ installation_id: '702', account_login: 'realmroot' }),
+          expect.objectContaining({ installation_id: '703', account_login: 'bonaysoft' }),
+        ],
+      },
+    })
+    expect(connections.upsertExternalAuthorization).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 70 }),
+      installations,
+    )
+    expect(external.authorization.scopes).not.toContain('emails:read')
+  })
+
+  it('[spec: github-adapter/github-installation-permission-upgrade] reviews the selected installation when it lacks a requested installation permission', async () => {
+    const selected = githubInstallation({ administration: 'read' })
+    const other = { ...githubInstallation({ administration: 'write' }), id: 702, accountLogin: 'controller' }
+    const connections = { upsertExternalAuthorization: vi.fn() }
+    const external = createGitHubExternalAuthorization({
+      origin: 'https://adapter.example',
+      connection: githubConnection([selected, other]),
+      connections: connections as unknown as D1GitHubConnections,
+      oauthStore: {} as D1ExternalOAuthStore,
+      scopes: ['administration:read', 'administration:write'],
+    })
+
+    await expect(
+      external.authorization.complete({
+        callbackUrl: 'https://adapter.example/github/oauth/callback?code=provider-code',
+        intent: {
+          ...intent(),
+          scopes: ['administration:write', 'openid'],
+          authorizationDetails: [{ type: GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE, installation_id: '701' }],
+        },
+        nextProviderState: () => 'permission-update-state',
+      }),
+    ).resolves.toMatchObject({
+      type: 'continue',
+      stage: 'permission-update',
+      data: { expectedInstallationId: 701 },
+    })
+    expect(connections.upsertExternalAuthorization).not.toHaveBeenCalled()
   })
 
   it('[spec: github-adapter/github-installation-permission-upgrade] continues through a target installation permission update', async () => {

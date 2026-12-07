@@ -2,6 +2,7 @@ import { importPKCS8, SignJWT } from 'jose'
 import { z } from 'zod'
 import { failedDependency } from '../../core/problem.js'
 import { githubOpenApiSource } from './openapi-paths.js'
+import { installationPermissions } from './permissions.js'
 import type { GitHubConnectionProvider, GitHubPermissions, GitHubProvider } from './types.js'
 
 const githubApiVersion = '2026-03-10'
@@ -46,10 +47,12 @@ export function createGitHubProvider(input: GitHubClientInput): GitHubProvider {
 
   return {
     appPermissions() {
-      permissionRequest ??= readAppPermissions().catch((error: unknown) => {
-        permissionRequest = undefined
-        throw error
-      })
+      permissionRequest ??= readAppPermissions()
+        .then(installationPermissions)
+        .catch((error: unknown) => {
+          permissionRequest = undefined
+          throw error
+        })
       return permissionRequest
     },
 
