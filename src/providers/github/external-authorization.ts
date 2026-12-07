@@ -7,9 +7,6 @@ import {
   GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE,
   githubInstallationAuthorizationDetail,
   githubInstallationAuthorizationDetailDisplay,
-  githubInstallationDetailSelects,
-  githubRequestedAccountLogin,
-  sameAccountLogin,
 } from './authorization-details.js'
 import type { D1GitHubConnections } from './connections.js'
 import { permissionsToScopes } from './permissions.js'
@@ -32,15 +29,12 @@ export function createGitHubExternalAuthorization(input: {
     granted: Array<Record<string, unknown>>
   }) =>
     requested.every((detail) => {
+      if (detail.type !== GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE || typeof detail.installation_id !== 'string')
+        return false
       const installation = granted.find(
         (candidate) =>
           candidate.type === GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE &&
-          typeof candidate.installation_id === 'string' &&
-          typeof candidate.account_login === 'string' &&
-          githubInstallationDetailSelects(detail, {
-            installationId: candidate.installation_id,
-            accountLogin: candidate.account_login,
-          }),
+          candidate.installation_id === detail.installation_id,
       )
       if (!installation) return false
       if (!Array.isArray(detail.repositories)) return true
@@ -102,7 +96,11 @@ export function createGitHubExternalAuthorization(input: {
         return requestedScopes.every((scope) => active.scopes.includes(scope))
       }
       const selectedContexts = authorizationDetails.map((detail) =>
-        active.contexts.find((context) => githubInstallationDetailSelects(detail, context)),
+        active.contexts.find(
+          (context) =>
+            detail.type === GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE &&
+            detail.installation_id === String(context.installationId),
+        ),
       )
       return (
         selectedContexts.every(
@@ -120,7 +118,11 @@ export function createGitHubExternalAuthorization(input: {
         (scope) => !['openid', 'offline_access', authorizationDetailsCatalogScope].includes(scope),
       )
       const selectedContexts = authorizationDetails.map((detail) =>
-        active.contexts.find((context) => githubInstallationDetailSelects(detail, context)),
+        active.contexts.find(
+          (context) =>
+            detail.type === GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE &&
+            detail.installation_id === String(context.installationId),
+        ),
       )
       return (
         selectedContexts.every(
@@ -153,41 +155,19 @@ export function createGitHubExternalAuthorization(input: {
       if (expectedInstallationId && !installations.some((installation) => installation.id === expectedInstallationId)) {
         throw forbidden('The GitHub user cannot manage the selected App installation.')
       }
-      const requestedAccount = requestedAccountLogin(intent.authorizationDetails)
-      const accountInstallation = requestedAccount
-        ? installations.find((installation) => sameAccountLogin(installation.accountLogin, requestedAccount))
-        : undefined
-      if (requestedAccount && expectedInstallationId && accountInstallation?.id !== expectedInstallationId) {
-        const installed = installations.find((installation) => installation.id === expectedInstallationId)
-        return {
-          type: 'error',
-          error: 'access_denied',
-          description: `The GitHub App was installed on ${installed?.accountLogin}, not on the requested account ${requestedAccount}.`,
-        }
-      }
-      if (installations.length === 0 || (requestedAccount && !accountInstallation)) {
-        const targetId = requestedAccount ? await input.connection.accountId(userToken, requestedAccount) : undefined
-        if (targetId === null) {
-          return {
-            type: 'error',
-            error: 'access_denied',
-            description: `The GitHub account ${requestedAccount} does not exist.`,
-          }
-        }
+      if (installations.length === 0) {
         const providerState = nextProviderState()
         return {
           type: 'continue',
           providerState,
           stage: 'install',
           data: {},
-          url: await input.connection.newInstallationUrl(providerState, targetId),
+          url: await input.connection.newInstallationUrl(providerState),
         }
       }
       const selected = expectedInstallationId
         ? installations.filter((installation) => installation.id === expectedInstallationId)
-        : accountInstallation
-          ? [accountInstallation]
-          : installations
+        : installations
       const providerScopes = new Set(selected.flatMap((installation) => permissionsToScopes(installation.permissions)))
       const requestedProviderScopes = intent.scopes.filter(
         (scope) => !['openid', 'offline_access', authorizationDetailsCatalogScope].includes(scope),
@@ -379,11 +359,6 @@ function permissionUpdatePage(input: { continueUrl: string; nonce: string; updat
   </script>
 </body>
 </html>`
-}
-
-function requestedAccountLogin(authorizationDetails: Array<Record<string, unknown>>) {
-  const logins = authorizationDetails.flatMap((detail) => githubRequestedAccountLogin(detail) ?? [])
-  return logins.length === 1 ? (logins[0] as string) : null
 }
 
 function requestedInstallationId(authorizationDetails: Array<Record<string, unknown>>) {
