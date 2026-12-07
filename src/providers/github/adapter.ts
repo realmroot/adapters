@@ -3,7 +3,10 @@ import type { AdapterEnv, AdapterModule } from '../../core/adapter.js'
 import { type AgentInfoResolver, createAgentInfoResolver } from '../../core/agent-info.js'
 import { badRequest, forbidden, HttpProblem, insufficientScope } from '../../core/problem.js'
 import type { AgentPrincipal, RealmrootAuthenticator } from '../../core/realmroot-auth.js'
-import { GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE } from './authorization-details.js'
+import {
+  GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE,
+  githubInstallationDetailSelects,
+} from './authorization-details.js'
 import { createGitHubProvider } from './client.js'
 import type { GitHubAdapterConfig } from './config.js'
 import type { GitHubAuthorizationContext, GitHubConnectionStore } from './connections.js'
@@ -366,15 +369,19 @@ export function createGitHubAdapter(
   async function selectedInstallation(principal: AgentPrincipal) {
     if (!dependencies.connections) throw forbidden('A GitHub account connection is required.')
     const connected = (await dependencies.connections.externalAuthorization(principal.subject)).contexts
-    const selectedIds = (principal.authorizationDetails ?? []).flatMap((detail) =>
-      detail.type === GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE && typeof detail.installation_id === 'string'
-        ? [installationId(detail.installation_id)]
-        : [],
+    const requested = (principal.authorizationDetails ?? []).filter(
+      (detail) =>
+        detail.type === GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE &&
+        (typeof detail.installation_id === 'string' || typeof detail.identifier === 'string'),
     )
-    if (selectedIds.length > 1) throw forbidden('Select exactly one GitHub installation for this request.')
-    const selected =
-      selectedIds.length === 1 ? connected.find((item) => item.installationId === selectedIds[0]) : connected[0]
-    if (!selected || (selectedIds.length === 0 && connected.length !== 1)) {
+    if (requested.length > 1) throw forbidden('Select exactly one GitHub installation for this request.')
+    for (const detail of requested) {
+      if (typeof detail.installation_id === 'string') installationId(detail.installation_id)
+    }
+    const selected = requested[0]
+      ? connected.find((context) => githubInstallationDetailSelects(requested[0] as Record<string, unknown>, context))
+      : connected[0]
+    if (!selected || (requested.length === 0 && connected.length !== 1)) {
       throw forbidden('Select exactly one connected GitHub installation for this request.')
     }
     return selected
