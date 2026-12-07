@@ -53,7 +53,27 @@ Feature: GitHub App adapter
     And reports the exact scopes currently granted by each installation
     And the response uses the shared authorization-detail catalog representation
     And the authorization detail type is a stable URI owned by the Adapter
+    And every installation authorization detail the adapter emits carries the account login as its identifier
     But it does not expose installation credentials
+
+  @journey:github-install-named-account @entrypoint:http
+  Scenario: An Agent request names a GitHub account that is not yet a Context
+    Given a Realmroot owner has connected GitHub App installations
+    And an Agent's request names a GitHub account by identifier, without an installation ID
+    When the owner authorizes that request
+    Then an account the App is already installed on completes normally and is granted with the same identifier
+    And an account without the App sends the owner to GitHub's install page with that account preselected
+    And after the install the authorization completes with the new installation granted under that identifier
+    But an install on a different account fails with an error that names both accounts
+    And an account that does not exist on GitHub fails with an error that names it
+
+  @journey:github-identifier-exchange @entrypoint:http
+  Scenario: A token request names its installation by identifier
+    Given a Realmroot owner's connection covers an installation on an account
+    When Realmroot exchanges a token whose authorization detail names only that account's identifier
+    Then the adapter accepts it as within the connection and checks the scopes that installation grants
+    And a request with that token runs against that installation
+    But an identifier the connection does not cover is rejected
 
   @journey:github-provider-revocation @entrypoint:http
   Scenario: Realmroot disconnects a GitHub Provider connection
