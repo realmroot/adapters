@@ -87,8 +87,8 @@ export function createGitHubAdapter(
           serviceDescription: `${resource}/openapi.json`,
           authorizationModel: 'external',
           toolIntegrations: [
-            { id: 'git', executables: ['git'], protocol: 'git-smart-http' },
-            { id: 'gh', executables: ['gh'], protocol: 'github-http' },
+            { id: 'git', executables: ['git'], protocol: 'git-smart-http', contextSelector },
+            { id: 'gh', executables: ['gh'], protocol: 'github-http', contextSelector },
           ],
         },
         200,
@@ -450,6 +450,8 @@ function unavailableProvider(): GitHubProvider {
     request: unavailable,
   }
 }
+
+const contextSelector = { target: 'repository_owner', authorizationDetailField: 'account_login' } as const
 
 function upstreamUrl(requestUrl: string, method: string, config: GitHubAdapterConfig) {
   const request = new URL(requestUrl)

@@ -75,10 +75,11 @@ describe('GitHub adapter contract', () => {
   it('[spec: github-adapter/github-native-tool-discovery] advertises Git and GitHub CLI integrations', async () => {
     const app = testApp()
     const response = await app.request('/github')
+    const contextSelector = { target: 'repository_owner', authorizationDetailField: 'account_login' }
     await expect(response.json()).resolves.toMatchObject({
       toolIntegrations: [
-        { id: 'git', executables: ['git'], protocol: 'git-smart-http' },
-        { id: 'gh', executables: ['gh'], protocol: 'github-http' },
+        { id: 'git', executables: ['git'], protocol: 'git-smart-http', contextSelector },
+        { id: 'gh', executables: ['gh'], protocol: 'github-http', contextSelector },
       ],
     })
     const manifest = await app.request('/providers/github/manifest')
