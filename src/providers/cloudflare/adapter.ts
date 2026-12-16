@@ -271,6 +271,13 @@ function buildOperationIndex(operations: readonly Operation[]) {
   return result
 }
 
+// Wrangler passes R2 object keys containing "/" unencoded, so a nested key such
+// as objects/v1/copper.flac adds path segments beyond the published template's
+// single {object_key} parameter. Match that trailing parameter across the
+// remaining segments so a nested key still resolves to the published R2 object
+// operation instead of failing closed as unpublished.
+const r2ObjectKeyPath = '/r2/buckets/{bucket_name}/objects/{object_key}'
+
 function matchOperation(method: string, path: string) {
   const index = operationIndex.get(method.toUpperCase())
   if (!index) return undefined
@@ -279,6 +286,19 @@ function matchOperation(method: string, path: string) {
     const candidate = signature.split('/')
     if (candidate.length !== segments.length) continue
     if (candidate.every((segment, position) => segment === '{}' || segment === segments[position])) return operation
+  }
+  for (const [signature, operation] of index) {
+    if (!operation.path.endsWith(r2ObjectKeyPath)) continue
+    const candidate = signature.split('/')
+    if (segments.length < candidate.length) continue
+    const trailingParameter = candidate.length - 1
+    if (
+      candidate
+        .slice(0, trailingParameter)
+        .every((segment, position) => segment === '{}' || segment === segments[position])
+    ) {
+      return operation
+    }
   }
   return undefined
 }
