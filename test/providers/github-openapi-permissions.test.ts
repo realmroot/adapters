@@ -23,6 +23,15 @@ describe('GitHub OpenAPI permissions', () => {
             put: { responses: { 200: {} } },
             delete: { responses: { 200: {} } },
           },
+          '/repos/{owner}/{repo}/actions/policies': {
+            get: { responses: { 200: {} } },
+            post: { responses: { 201: {} } },
+          },
+          '/repos/{owner}/{repo}/actions/policies/{policy_id}': {
+            get: { responses: { 200: {} } },
+            put: { responses: { 200: {} } },
+            delete: { responses: { 204: {} } },
+          },
         },
       }),
     })
@@ -57,6 +66,15 @@ describe('GitHub OpenAPI permissions', () => {
             },
           ],
         },
+      },
+      '/repos/{owner}/{repo}/actions/policies': {
+        get: { security: [{ realmrootOidc: ['administration:write'] }] },
+        post: { security: [{ realmrootOidc: ['administration:write'] }] },
+      },
+      '/repos/{owner}/{repo}/actions/policies/{policy_id}': {
+        get: { security: [{ realmrootOidc: ['administration:write'] }] },
+        put: { security: [{ realmrootOidc: ['administration:write'] }] },
+        delete: { security: [{ realmrootOidc: ['administration:write'] }] },
       },
     })
   })
