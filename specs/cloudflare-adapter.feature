@@ -65,6 +65,14 @@ Feature: Cloudflare OAuth REST adapter
     And personal membership roles and permissions are omitted
     And without account read authority the adapter answers with an insufficient-scope challenge for it
 
+  @journey:cloudflare-d1-analytics @entrypoint:http
+  Scenario: The Adapter publishes an account-scoped read-only D1 analytics operation
+    Given the Agent holds account-analytics.read authority
+    When the Agent sends the D1 usage GraphQL query through the Adapter
+    Then the Adapter forwards the query to the fixed Cloudflare GraphQL origin with the read grant
+    And a mutation or a query outside the D1 analytics datasets is refused as unpublished
+    And no arbitrary GraphQL document is transparently proxied
+
   @journey:cloudflare-audit-privacy @entrypoint:http
   Scenario: Cloudflare transport audit excludes credentials and business payloads
     When a Cloudflare operation completes

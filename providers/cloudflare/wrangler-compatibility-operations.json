@@ -113,6 +113,14 @@
       "scopes": ["d1.write"]
     },
     {
+      "method": "POST",
+      "path": "/graphql",
+      "operationId": "wrangler-d1-analytics-graphql",
+      "version": "4.120.0",
+      "source": "https://github.com/cloudflare/workers-sdk/blob/wrangler%404.120.0/packages/wrangler/src/cfetch/index.ts",
+      "scopes": ["account-analytics.read"]
+    },
+    {
       "method": "PATCH",
       "path": "/accounts/{account_id}/workers/scripts/{script_name}/secrets-bulk",
       "operationId": "wrangler-workers-patch-script-secrets-bulk",

@@ -18,7 +18,7 @@ describe('generated Cloudflare OpenAPI', () => {
     expect(source.commit).toMatch(/^[a-f0-9]{40}$/)
     expect(source.openapiSha256).toMatch(/^[a-f0-9]{64}$/)
     expect(catalog.sha256).toBe(createHash('sha256').update(JSON.stringify(catalog.scopes)).digest('hex'))
-    expect(cloudflareOperations).toHaveLength(2702)
+    expect(cloudflareOperations).toHaveLength(2703)
     expect(exclusions.operations).toHaveLength(605)
     const additiveCompatibilityOperations = wranglerCompatibility.operations.filter(
       (operation: { officialOperationId?: string }) => !operation.officialOperationId,
@@ -153,6 +153,19 @@ describe('generated Cloudflare OpenAPI', () => {
         version: '4.120.0',
       })
     }
+  })
+
+  it('[spec: cloudflare-adapter/cloudflare-d1-analytics] publishes the account-scoped D1 analytics GraphQL operation', async () => {
+    const openapi = await json('public/cloudflare/openapi.json')
+    expect(
+      cloudflareOperations.find((operation) => operation.method === 'POST' && operation.path === '/graphql'),
+    ).toEqual({
+      method: 'POST',
+      path: '/graphql',
+      operationId: 'wrangler-d1-analytics-graphql',
+      scopes: ['account-analytics.read'],
+    })
+    expect(openapi.paths['/graphql']?.post.security).toEqual([{ realmrootOidc: ['account-analytics.read'] }])
   })
 
   it('[spec: cloudflare-adapter/cloudflare-native-tool-discovery] publishes the Wrangler Worker Previews operations', async () => {
