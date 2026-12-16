@@ -443,6 +443,86 @@ describe('Cloudflare adapter', () => {
     expect(credential).not.toHaveBeenCalled()
     expect(upstream).not.toHaveBeenCalled()
   })
+
+  it('[spec: cloudflare-adapter/cloudflare-d1-analytics] forwards the read-only D1 analytics query with account read authority', async () => {
+    const query = `query getD1MetricsOverviewQuery($accountTag: string, $filter: ZoneWorkersRequestsFilter_InputObject) {
+      viewer {
+        accounts(filter: {accountTag: $accountTag}) {
+          d1AnalyticsAdaptiveGroups(limit: 10000, filter: $filter) {
+            sum { readQueries writeQueries rowsRead rowsWritten }
+            dimensions { datetimeHour }
+          }
+        }
+      }
+    }`
+    const upstream = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      expect(request.url).toBe('https://api.cloudflare.com/client/v4/graphql')
+      expect(request.method).toBe('POST')
+      expect(request.headers.get('authorization')).toBe('Bearer provider-access')
+      expect(request.headers.get('dpop')).toBeNull()
+      await expect(request.json()).resolves.toMatchObject({ operationName: 'getD1MetricsOverviewQuery' })
+      return Response.json({ data: { viewer: { accounts: [{ d1AnalyticsAdaptiveGroups: [] }] } } })
+    })
+    const { app, credential, audit } = fixture({ upstream, principal: principal(['account-analytics.read']) })
+
+    const response = await app.request('/cloudflare/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        query,
+        operationName: 'getD1MetricsOverviewQuery',
+        variables: { accountTag: 'account-1' },
+      }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(credential).toHaveBeenCalledWith('user-1')
+    expect(upstream).toHaveBeenCalledTimes(1)
+    const auditText = JSON.stringify(audit.mock.calls[0]?.[0])
+    expect(auditText).toContain('wrangler-d1-analytics-graphql')
+    expect(auditText).not.toContain('getD1MetricsOverviewQuery')
+    expect(auditText).not.toContain('provider-access')
+  })
+
+  it('[spec: cloudflare-adapter/cloudflare-d1-analytics] refuses GraphQL mutations and unrelated queries', async () => {
+    const upstream = vi.fn(async () => Response.json({ success: true }))
+    const { app, credential } = fixture({ upstream, principal: principal(['account-analytics.read']) })
+
+    for (const query of [
+      'mutation { viewer { accounts { name } } }',
+      'query { zones(filter: {zoneTag: "z"}) { httpRequests1mGroups { count } } }',
+      'query { viewer { accounts { name } } }',
+      'query { viewer { zones { httpRequests1mGroups { count } } } }',
+    ]) {
+      const response = await app.request('/cloudflare/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query }),
+      })
+      expect(response.status).toBe(404)
+    }
+    expect(credential).not.toHaveBeenCalled()
+    expect(upstream).not.toHaveBeenCalled()
+  })
+
+  it('[spec: cloudflare-adapter/cloudflare-d1-analytics] challenges an Agent without account analytics read authority', async () => {
+    const upstream = vi.fn(async () => Response.json({ success: true }))
+    const { app, credential } = fixture({ upstream, principal: principal(['dns.read']) })
+
+    const response = await app.request('/cloudflare/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: 'query { viewer { accounts { d1AnalyticsAdaptiveGroups { count } } } }' }),
+    })
+
+    expect(response.status).toBe(403)
+    expect(response.headers.get('www-authenticate')).toBe(
+      'DPoP error="insufficient_scope", scope="account-analytics.read"',
+    )
+    expect(credential).not.toHaveBeenCalled()
+    expect(upstream).not.toHaveBeenCalled()
+  })
 })
 
 function fixture(options: { upstream?: typeof fetch; principal?: AgentPrincipal } = {}) {

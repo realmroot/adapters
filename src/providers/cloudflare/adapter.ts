@@ -3,6 +3,7 @@ import type { AdapterEnv, AdapterModule } from '../../core/adapter.js'
 import { forbidden, HttpProblem, insufficientScope } from '../../core/problem.js'
 import type { RealmrootAuthenticator } from '../../core/realmroot-auth.js'
 import type { CloudflareAdapterConfig } from './config.js'
+import { readD1AnalyticsQuery } from './graphql.js'
 import { cloudflareManifest } from './manifest.js'
 import type { CloudflareCredential, CloudflareOAuthProvider, D1CloudflareCredentials } from './oauth.js'
 import { type CloudflareOperation, cloudflareOperations } from './operation-permissions.js'
@@ -163,6 +164,53 @@ export function createCloudflareAdapter(
           status: 'accepted',
           account: { id: account.id, name: account.name },
         })),
+      })
+    })
+    app.post('/cloudflare/graphql', async (c) => {
+      const body = await readD1AnalyticsQuery(c.req.raw)
+      if (body === null)
+        throw new HttpProblem(404, 'about:blank', 'Not Found', 'Cloudflare operation is not published.')
+      const principal = await dependencies.authenticator.authenticate(c.req.raw, resource)
+      const requiredScope = 'account-analytics.read'
+      if (!principal.scopes.has(requiredScope))
+        throw insufficientScope('The Agent token does not authorize this Cloudflare operation.', [[requiredScope]])
+      const provider = await credential(principal.subject)
+      if (!provider.scopes.includes(requiredScope))
+        throw forbidden('The Cloudflare OAuth grant does not authorize this operation.')
+      const upstream = new URL(config.cloudflareApiOrigin)
+      upstream.pathname = `${upstream.pathname.replace(/\/$/, '')}/graphql`
+      const headers = sanitizedHeaders(c.req.raw.headers, removedRequestHeaders)
+      headers.set('authorization', `Bearer ${provider.accessToken}`)
+      const startedAt = Date.now()
+      const response = await request(upstream, {
+        method: 'POST',
+        headers,
+        body,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15_000),
+      } as RequestInit & { duplex?: 'half' })
+      await dependencies.audit({
+        event: 'provider.operation',
+        requestId: c.get('requestId'),
+        provider: 'cloudflare',
+        operationId: 'wrangler-d1-analytics-graphql',
+        method: 'POST',
+        pathTemplate: '/graphql',
+        scope: requiredScope,
+        originatingPrincipal: { issuer: principal.actor.issuer, subject: principal.actor.subject },
+        providerActor: { type: 'oauth_delegated_user' },
+        identityLevel: 'provider-delegated',
+        result: {
+          status: response.status,
+          ...(response.headers.get('cf-ray') ? { cfRay: response.headers.get('cf-ray') } : {}),
+        },
+        durationMs: Date.now() - startedAt,
+        occurredAt: new Date().toISOString(),
+      })
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: sanitizedHeaders(response.headers, removedResponseHeaders),
       })
     })
     app.all('/cloudflare/*', async (c) => {
