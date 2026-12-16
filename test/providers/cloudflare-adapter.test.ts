@@ -383,6 +383,66 @@ describe('Cloudflare adapter', () => {
     expect(response.headers.get('www-authenticate')).toBe('DPoP error="insufficient_scope", scope="dns.write"')
     expect(denied.credential).not.toHaveBeenCalled()
   })
+
+  it('[spec: cloudflare-adapter/cloudflare-native-tool-discovery] forwards Wrangler R2 object uploads with slash-containing keys', async () => {
+    const upstream = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init)
+      expect(request.url).toBe(
+        'https://api.cloudflare.com/client/v4/accounts/account-1/r2/buckets/bucket-a/objects/v1/copper.flac',
+      )
+      expect(request.method).toBe('PUT')
+      return Response.json({ success: true, result: null })
+    })
+    const { app, credential } = fixture({ upstream, principal: principal(['workers-r2.write']) })
+
+    const response = await app.request('/cloudflare/accounts/account-1/r2/buckets/bucket-a/objects/v1/copper.flac', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: 'copper fixture',
+    })
+
+    expect(response.status).toBe(200)
+    expect(credential).toHaveBeenCalledWith('user-1')
+    expect(upstream).toHaveBeenCalledTimes(1)
+  })
+
+  it('[spec: cloudflare-adapter/cloudflare-native-tool-discovery] forwards Wrangler R2 object reads and deletes with slash-containing keys', async () => {
+    for (const method of ['GET', 'DELETE'] as const) {
+      const upstream = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init)
+        expect(request.url).toBe(
+          'https://api.cloudflare.com/client/v4/accounts/account-1/r2/buckets/bucket-a/objects/v1/copper.flac',
+        )
+        expect(request.method).toBe(method)
+        return Response.json({ success: true, result: null })
+      })
+      const scope = method === 'GET' ? 'workers-r2.read' : 'workers-r2.write'
+      const { app, credential } = fixture({ upstream, principal: principal([scope]) })
+
+      const response = await app.request('/cloudflare/accounts/account-1/r2/buckets/bucket-a/objects/v1/copper.flac', {
+        method,
+      })
+
+      expect(response.status).toBe(200)
+      expect(credential).toHaveBeenCalledWith('user-1')
+      expect(upstream).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('[spec: cloudflare-adapter/cloudflare-native-tool-scope-challenge] refuses R2 object writes without write authority', async () => {
+    const upstream = vi.fn(async () => Response.json({ success: true }))
+    const { app, credential } = fixture({ upstream, principal: principal(['workers-r2.read']) })
+
+    const response = await app.request('/cloudflare/accounts/account-1/r2/buckets/bucket-a/objects/v1/copper.flac', {
+      method: 'PUT',
+      body: 'copper fixture',
+    })
+
+    expect(response.status).toBe(403)
+    expect(response.headers.get('www-authenticate')).toBe('DPoP error="insufficient_scope", scope="workers-r2.write"')
+    expect(credential).not.toHaveBeenCalled()
+    expect(upstream).not.toHaveBeenCalled()
+  })
 })
 
 function fixture(options: { upstream?: typeof fetch; principal?: AgentPrincipal } = {}) {
