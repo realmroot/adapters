@@ -14,6 +14,30 @@ describe('GitHub operation permissions', () => {
     ])
   })
 
+  it('[spec: github-adapter/github-operation-permissions] maps the Actions policies operations to administration write', () => {
+    expect(githubOperationRequirements['get /repos/{owner}/{repo}/actions/policies']).toEqual([
+      ['administration:write'],
+    ])
+    expect(githubOperationRequirements['post /repos/{owner}/{repo}/actions/policies']).toEqual([
+      ['administration:write'],
+    ])
+    expect(githubOperationRequirements['get /repos/{owner}/{repo}/actions/policies/{policy_id}']).toEqual([
+      ['administration:write'],
+    ])
+    expect(githubOperationRequirements['put /repos/{owner}/{repo}/actions/policies/{policy_id}']).toEqual([
+      ['administration:write'],
+    ])
+    expect(githubOperationRequirements['delete /repos/{owner}/{repo}/actions/policies/{policy_id}']).toEqual([
+      ['administration:write'],
+    ])
+    expect(githubOperationRequirements['get /orgs/{org}/actions/policies']).toEqual([
+      ['organization_administration:write'],
+    ])
+    expect(githubOperationRequirements['post /orgs/{org}/actions/policies']).toEqual([
+      ['organization_administration:write'],
+    ])
+  })
+
   it('[spec: github-adapter/github-operation-authority] accepts any satisfied permission alternative', () => {
     expect(
       authorizeGitHubOperation({
@@ -157,5 +181,41 @@ describe('GitHub operation permissions', () => {
         available: { contents: 'write', workflows: 'write' },
       }),
     ).toBeUndefined()
+  })
+
+  it('[spec: github-adapter/github-operation-authority] accepts Actions policies calls with administration write', () => {
+    expect(
+      authorizeGitHubOperation({
+        method: 'GET',
+        path: '/repos/realmroot/adapters/actions/policies',
+        scopes: new Set(['administration:write']),
+        available: { administration: 'write' },
+      }),
+    ).toBeUndefined()
+    expect(
+      authorizeGitHubOperation({
+        method: 'POST',
+        path: '/repos/realmroot/adapters/actions/policies',
+        scopes: new Set(['administration:write']),
+        available: { administration: 'write' },
+      }),
+    ).toBeUndefined()
+  })
+
+  it('[spec: github-adapter/github-native-tool-scope-challenge] challenges an Actions policies call without administration write', () => {
+    try {
+      authorizeGitHubOperation({
+        method: 'GET',
+        path: '/repos/realmroot/adapters/actions/policies',
+        scopes: new Set(['metadata:read']),
+        available: { administration: 'write', metadata: 'read' },
+      })
+      throw new Error('expected insufficient scope')
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpProblem)
+      expect((error as HttpProblem).headers['WWW-Authenticate']).toBe(
+        'DPoP error="insufficient_scope", scope="administration:write"',
+      )
+    }
   })
 })
