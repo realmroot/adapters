@@ -81,6 +81,14 @@ Feature: Cloudflare OAuth REST adapter
     And a mutation or a query outside the D1 analytics datasets is refused as unpublished
     And no arbitrary GraphQL document is transparently proxied
 
+  @journey:cloudflare-account-analytics @entrypoint:http
+  Scenario: The Adapter publishes account-scoped read-only R2, Durable Object, and Workers analytics queries
+    Given the Agent holds account-analytics.read authority
+    When the Agent sends a read-only GraphQL query selecting allowlisted R2, Durable Object, or Workers analytics datasets under viewer.accounts
+    Then the Adapter forwards the query to the fixed Cloudflare GraphQL origin with the read grant
+    And any dataset outside the allowlist, any mixed allowed-and-disallowed selection, any fragment smuggling, or any mutation is refused as unpublished
+    And an Agent or Provider grant without account-analytics.read is rejected before Cloudflare forwarding
+
   @journey:cloudflare-audit-privacy @entrypoint:http
   Scenario: Cloudflare transport audit excludes credentials and business payloads
     When a Cloudflare operation completes

@@ -3,7 +3,7 @@ import type { AdapterEnv, AdapterModule } from '../../core/adapter.js'
 import { forbidden, HttpProblem, insufficientScope } from '../../core/problem.js'
 import type { RealmrootAuthenticator } from '../../core/realmroot-auth.js'
 import type { CloudflareAdapterConfig } from './config.js'
-import { readD1AnalyticsQuery } from './graphql.js'
+import { readAccountAnalyticsQuery } from './graphql.js'
 import { cloudflareManifest } from './manifest.js'
 import type { CloudflareCredential, CloudflareOAuthProvider, D1CloudflareCredentials } from './oauth.js'
 import { type CloudflareOperation, cloudflareOperations } from './operation-permissions.js'
@@ -167,15 +167,14 @@ export function createCloudflareAdapter(
       })
     })
     app.post('/cloudflare/graphql', async (c) => {
-      const body = await readD1AnalyticsQuery(c.req.raw)
-      if (body === null)
+      const query = await readAccountAnalyticsQuery(c.req.raw)
+      if (query === null)
         throw new HttpProblem(404, 'about:blank', 'Not Found', 'Cloudflare operation is not published.')
       const principal = await dependencies.authenticator.authenticate(c.req.raw, resource)
-      const requiredScope = 'account-analytics.read'
-      if (!principal.scopes.has(requiredScope))
-        throw insufficientScope('The Agent token does not authorize this Cloudflare operation.', [[requiredScope]])
+      if (query.scopes.some((scope) => !principal.scopes.has(scope)))
+        throw insufficientScope('The Agent token does not authorize this Cloudflare operation.', [query.scopes])
       const provider = await credential(principal.subject)
-      if (!provider.scopes.includes(requiredScope))
+      if (query.scopes.some((scope) => !provider.scopes.includes(scope)))
         throw forbidden('The Cloudflare OAuth grant does not authorize this operation.')
       const upstream = new URL(config.cloudflareApiOrigin)
       upstream.pathname = `${upstream.pathname.replace(/\/$/, '')}/graphql`
@@ -185,7 +184,7 @@ export function createCloudflareAdapter(
       const response = await request(upstream, {
         method: 'POST',
         headers,
-        body,
+        body: query.body,
         redirect: 'manual',
         signal: AbortSignal.timeout(15_000),
       } as RequestInit & { duplex?: 'half' })
@@ -196,7 +195,7 @@ export function createCloudflareAdapter(
         operationId: 'wrangler-d1-analytics-graphql',
         method: 'POST',
         pathTemplate: '/graphql',
-        scope: requiredScope,
+        scope: query.scopes.join(' '),
         originatingPrincipal: { issuer: principal.actor.issuer, subject: principal.actor.subject },
         providerActor: { type: 'oauth_delegated_user' },
         identityLevel: 'provider-delegated',
