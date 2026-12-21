@@ -13,7 +13,7 @@ import {
 } from './authorization-details.js'
 import type { D1GitHubConnections } from './connections.js'
 import { permissionsToScopes } from './permissions.js'
-import type { GitHubConnectionProvider } from './types.js'
+import type { GitHubConnectionProvider, GitHubInstallation } from './types.js'
 
 const authorizationDetailsCatalogScope = 'authorization-details:read'
 
@@ -148,71 +148,145 @@ export function createGitHubExternalAuthorization(input: {
         input.connection.getUser(userToken),
         input.connection.listUserInstallations(userToken),
       ])
-      const expectedInstallationId =
-        numberValue(intent.providerData.expectedInstallationId) ?? requestedInstallationId(intent.authorizationDetails)
-      if (expectedInstallationId && !installations.some((installation) => installation.id === expectedInstallationId)) {
+      const callbackInstallationId = numberValue(intent.providerData.expectedInstallationId)
+      if (callbackInstallationId && !installations.some((installation) => installation.id === callbackInstallationId)) {
         throw forbidden('The GitHub user cannot manage the selected App installation.')
       }
-      const requestedAccount = requestedAccountLogin(intent.authorizationDetails)
-      const accountInstallation = requestedAccount
-        ? installations.find((installation) => sameAccountLogin(installation.accountLogin, requestedAccount))
-        : undefined
-      if (requestedAccount && expectedInstallationId && accountInstallation?.id !== expectedInstallationId) {
-        const installed = installations.find((installation) => installation.id === expectedInstallationId)
+      const expectedInstallationId = callbackInstallationId ?? requestedInstallationId(intent.authorizationDetails)
+      const targetedDetails = intent.authorizationDetails.filter(
+        (detail) =>
+          detail.type === GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE &&
+          (detail.installation_id !== undefined || detail.identifier !== undefined),
+      )
+      const matchedInstallations: GitHubInstallation[] = []
+      const uncoveredDetails: Array<Record<string, unknown>> = []
+      for (const detail of targetedDetails) {
+        const matched = installations.find((installation) =>
+          githubInstallationDetailSelects(detail, {
+            installationId: installation.id,
+            accountLogin: installation.accountLogin,
+          }),
+        )
+        if (!matched) {
+          uncoveredDetails.push(detail)
+          continue
+        }
+        if (!matchedInstallations.some((installation) => installation.id === matched.id)) {
+          matchedInstallations.push(matched)
+        }
+      }
+      const permissionUpdate = (installation: GitHubInstallation) => {
+        const providerState = nextProviderState()
+        return {
+          type: 'continue' as const,
+          providerState,
+          stage: 'permission-update' as const,
+          data: {
+            expectedInstallationId: installation.id,
+            permissionUpdateUrl: input.connection.permissionUpdateUrl(installation),
+            subject: String(user.id),
+            displayName: user.name ?? user.login,
+          },
+          url: `${input.origin}/github/permission-update?state=${encodeURIComponent(providerState)}`,
+        }
+      }
+      if (uncoveredDetails.length > 0) {
+        const identifierOnly = uncoveredDetails.every((detail) => githubRequestedAccountLogin(detail) !== null)
+        const uncoveredAccounts = requestedAccountLogins(uncoveredDetails)
+        if (identifierOnly && uncoveredAccounts.length === 1) {
+          const requestedAccount = uncoveredAccounts[0] as string
+          if (callbackInstallationId) {
+            const installed = installations.find((installation) => installation.id === callbackInstallationId)
+            return {
+              type: 'error',
+              error: 'access_denied',
+              description: `The GitHub App was installed on ${installed?.accountLogin}, not on the requested account ${requestedAccount}.`,
+            }
+          }
+          const targetId = await input.connection.accountId(userToken, requestedAccount)
+          if (targetId === null) {
+            return {
+              type: 'error',
+              error: 'access_denied',
+              description: `The GitHub account ${requestedAccount} does not exist.`,
+            }
+          }
+          const providerState = nextProviderState()
+          return {
+            type: 'continue',
+            providerState,
+            stage: 'install',
+            data: {},
+            url: await input.connection.newInstallationUrl(providerState, targetId),
+          }
+        }
         return {
           type: 'error',
           error: 'access_denied',
-          description: `The GitHub App was installed on ${installed?.accountLogin}, not on the requested account ${requestedAccount}.`,
+          description: uncoveredDetailsDescription(uncoveredDetails, installations),
         }
       }
-      if (installations.length === 0 || (requestedAccount && !accountInstallation)) {
-        const targetId = requestedAccount ? await input.connection.accountId(userToken, requestedAccount) : undefined
-        if (targetId === null) {
-          return {
-            type: 'error',
-            error: 'access_denied',
-            description: `The GitHub account ${requestedAccount} does not exist.`,
+      if (callbackInstallationId) {
+        const requestedAccounts = requestedAccountLogins(targetedDetails)
+        if (requestedAccounts.length === 1) {
+          const requestedAccount = requestedAccounts[0] as string
+          const accountInstallation = matchedInstallations.find((installation) =>
+            sameAccountLogin(installation.accountLogin, requestedAccount),
+          )
+          if (accountInstallation && accountInstallation.id !== callbackInstallationId) {
+            const installed = installations.find((installation) => installation.id === callbackInstallationId)
+            return {
+              type: 'error',
+              error: 'access_denied',
+              description: `The GitHub App was installed on ${installed?.accountLogin}, not on the requested account ${requestedAccount}.`,
+            }
           }
         }
+      }
+      if (installations.length === 0) {
         const providerState = nextProviderState()
         return {
           type: 'continue',
           providerState,
           stage: 'install',
           data: {},
-          url: await input.connection.newInstallationUrl(providerState, targetId),
+          url: await input.connection.newInstallationUrl(providerState),
         }
       }
-      const selected = expectedInstallationId
-        ? installations.filter((installation) => installation.id === expectedInstallationId)
-        : accountInstallation
-          ? [accountInstallation]
-          : installations
-      const providerScopes = new Set(selected.flatMap((installation) => permissionsToScopes(installation.permissions)))
       const requestedProviderScopes = intent.scopes.filter(
         (scope) => !['openid', 'offline_access', authorizationDetailsCatalogScope].includes(scope),
       )
-      if (requestedProviderScopes.some((scope) => !providerScopes.has(scope))) {
-        const selectedInstallation = selected.length === 1 ? selected[0] : undefined
-        if (!selectedInstallation) {
+      if (targetedDetails.length > 0) {
+        const lacking = matchedInstallations.filter((installation) => {
+          const grantedScopes = new Set(permissionsToScopes(installation.permissions))
+          return requestedProviderScopes.some((scope) => !grantedScopes.has(scope))
+        })
+        if (lacking.length > 1) {
           return {
             type: 'error',
             error: 'access_denied',
             description: 'The selected GitHub installation permission update was not approved.',
           }
         }
-        const providerState = nextProviderState()
-        return {
-          type: 'continue',
-          providerState,
-          stage: 'permission-update',
-          data: {
-            expectedInstallationId: selectedInstallation.id,
-            permissionUpdateUrl: input.connection.permissionUpdateUrl(selectedInstallation),
-            subject: String(user.id),
-            displayName: user.name ?? user.login,
-          },
-          url: `${input.origin}/github/permission-update?state=${encodeURIComponent(providerState)}`,
+        const lackingInstallation = lacking[0]
+        if (lackingInstallation) return permissionUpdate(lackingInstallation)
+      } else {
+        const selected = expectedInstallationId
+          ? installations.filter((installation) => installation.id === expectedInstallationId)
+          : installations
+        const providerScopes = new Set(
+          selected.flatMap((installation) => permissionsToScopes(installation.permissions)),
+        )
+        if (requestedProviderScopes.some((scope) => !providerScopes.has(scope))) {
+          const selectedInstallation = selected.length === 1 ? selected[0] : undefined
+          if (!selectedInstallation) {
+            return {
+              type: 'error',
+              error: 'access_denied',
+              description: 'The selected GitHub installation permission update was not approved.',
+            }
+          }
+          return permissionUpdate(selectedInstallation)
         }
       }
       const contexts = await input.connections.upsertExternalAuthorization(user, installations)
@@ -381,11 +455,6 @@ function permissionUpdatePage(input: { continueUrl: string; nonce: string; updat
 </html>`
 }
 
-function requestedAccountLogin(authorizationDetails: Array<Record<string, unknown>>) {
-  const logins = authorizationDetails.flatMap((detail) => githubRequestedAccountLogin(detail) ?? [])
-  return logins.length === 1 ? (logins[0] as string) : null
-}
-
 function requestedInstallationId(authorizationDetails: Array<Record<string, unknown>>) {
   const ids = authorizationDetails.flatMap((detail) => {
     if (detail.type !== GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE) return []
@@ -394,6 +463,100 @@ function requestedInstallationId(authorizationDetails: Array<Record<string, unkn
     return Number.isSafeInteger(id) && id > 0 ? [id] : []
   })
   return ids.length === 1 ? ids[0] : null
+}
+
+function requestedAccountLogins(details: readonly Record<string, unknown>[]) {
+  const logins: string[] = []
+  for (const detail of details) {
+    const login = githubRequestedAccountLogin(detail)
+    if (login && !logins.some((existing) => sameAccountLogin(existing, login))) logins.push(login)
+  }
+  return logins
+}
+
+type UncoveredDetail =
+  | { kind: 'account'; accountLogin: string }
+  | { kind: 'mismatch'; installationId: string; actualAccountLogin: string; requestedAccountLogin: string }
+  | { kind: 'missing-installation'; installationId: string; requestedAccountLogin: string | null }
+  | { kind: 'corrupt'; field: 'installation_id' | 'identifier' }
+
+function uncoveredDetailsDescription(
+  details: readonly Record<string, unknown>[],
+  installations: readonly GitHubInstallation[],
+) {
+  const described = details.map((detail) => describeUncoveredDetail(detail, installations))
+  if (described.every((detail) => detail.kind === 'account')) {
+    const accounts = requestedAccountLogins(details)
+    return `The GitHub App is not installed on the requested accounts: ${accounts.join(', ')}.`
+  }
+  if (described.length === 1) {
+    const detail = described[0] as UncoveredDetail
+    switch (detail.kind) {
+      case 'mismatch':
+        return `GitHub installation ${detail.installationId} belongs to ${detail.actualAccountLogin}, not ${detail.requestedAccountLogin}.`
+      case 'missing-installation':
+        return detail.requestedAccountLogin
+          ? `The requested GitHub installation ${detail.installationId} for account ${detail.requestedAccountLogin} is not available to this GitHub account.`
+          : `The requested GitHub installation ${detail.installationId} is not available to this GitHub account.`
+      case 'corrupt':
+        return `The requested GitHub installation detail is invalid: ${detail.field} must be ${detail.field === 'installation_id' ? 'a positive integer string' : 'a non-empty string'}.`
+      case 'account':
+        return `The GitHub App is not installed on the requested accounts: ${detail.accountLogin}.`
+    }
+  }
+  const items = described.map(uncoveredItemDescription)
+  return `The requested GitHub accounts are not covered: ${items.join('; ')}.`
+}
+
+function uncoveredItemDescription(detail: UncoveredDetail) {
+  switch (detail.kind) {
+    case 'account':
+      return detail.accountLogin
+    case 'mismatch':
+      return `installation ${detail.installationId} belongs to ${detail.actualAccountLogin}, not ${detail.requestedAccountLogin}`
+    case 'missing-installation':
+      return detail.requestedAccountLogin
+        ? `installation ${detail.installationId} for account ${detail.requestedAccountLogin}`
+        : `installation ${detail.installationId}`
+    case 'corrupt':
+      return `${detail.field} must be ${detail.field === 'installation_id' ? 'a positive integer string' : 'a non-empty string'}`
+  }
+}
+
+function describeUncoveredDetail(
+  detail: Record<string, unknown>,
+  installations: readonly GitHubInstallation[],
+): UncoveredDetail {
+  const installationId = detail.installation_id
+  const identifier = detail.identifier
+  if (installationId !== undefined && !installationIdString(installationId)) {
+    return { kind: 'corrupt', field: 'installation_id' }
+  }
+  if (identifier !== undefined && !(typeof identifier === 'string' && identifier.length > 0)) {
+    return { kind: 'corrupt', field: 'identifier' }
+  }
+  if (installationId === undefined) return { kind: 'account', accountLogin: identifier as string }
+  const id = installationId as string
+  const installation = installations.find((candidate) => String(candidate.id) === id)
+  if (!installation) {
+    return {
+      kind: 'missing-installation',
+      installationId: id,
+      requestedAccountLogin: identifier === undefined ? null : (identifier as string),
+    }
+  }
+  return {
+    kind: 'mismatch',
+    installationId: id,
+    actualAccountLogin: installation.accountLogin,
+    requestedAccountLogin: identifier as string,
+  }
+}
+
+function installationIdString(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return false
+  const id = Number(value)
+  return Number.isSafeInteger(id) && id > 0
 }
 
 function required(value: string | null | undefined, name: string) {
