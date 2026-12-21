@@ -1,1 +1,22 @@
-{}
+{
+  "GET /accounts/{account_id}/connectivity/directory/services": {
+    "scopes": ["connectivity-directory.admin", "connectivity-directory.bind", "connectivity-directory.read"],
+    "reason": "Cloudflare OpenAPI omits x-api-token-group on Connectivity Services routes; Cloudflare documents Connectivity Directory Read, Bind, and Admin for reads."
+  },
+  "GET /accounts/{account_id}/connectivity/directory/services/{service_id}": {
+    "scopes": ["connectivity-directory.admin", "connectivity-directory.bind", "connectivity-directory.read"],
+    "reason": "Cloudflare OpenAPI omits x-api-token-group on Connectivity Services routes; Cloudflare documents Connectivity Directory Read, Bind, and Admin for reads."
+  },
+  "POST /accounts/{account_id}/connectivity/directory/services": {
+    "scopes": ["connectivity-directory.admin"],
+    "reason": "Cloudflare OpenAPI omits x-api-token-group on Connectivity Services routes; Cloudflare documents Connectivity Directory Admin for writes."
+  },
+  "PUT /accounts/{account_id}/connectivity/directory/services/{service_id}": {
+    "scopes": ["connectivity-directory.admin"],
+    "reason": "Cloudflare OpenAPI omits x-api-token-group on Connectivity Services routes; Cloudflare documents Connectivity Directory Admin for writes."
+  },
+  "DELETE /accounts/{account_id}/connectivity/directory/services/{service_id}": {
+    "scopes": ["connectivity-directory.admin"],
+    "reason": "Cloudflare OpenAPI omits x-api-token-group on Connectivity Services routes; Cloudflare documents Connectivity Directory Admin for writes."
+  }
+}

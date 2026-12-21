@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../../src/app.js'
 import type { AgentPrincipal } from '../../src/core/realmroot-auth.js'
 import { createCloudflareAdapter } from '../../src/providers/cloudflare/adapter.js'
+import { cloudflareManifest } from '../../src/providers/cloudflare/manifest.js'
 import {
   createCloudflareExternalAuthorization,
   createCloudflareOAuthProvider,
@@ -522,6 +523,188 @@ describe('Cloudflare adapter', () => {
     )
     expect(credential).not.toHaveBeenCalled()
     expect(upstream).not.toHaveBeenCalled()
+  })
+
+  it('[spec: cloudflare-adapter/cloudflare-connectivity-directory] advertises connectivity directory scopes in protected-resource metadata and manifest', async () => {
+    const scopes = ['connectivity-directory.admin', 'connectivity-directory.bind', 'connectivity-directory.read']
+    const { app } = fixture()
+    const metadata = await app.request('/.well-known/oauth-protected-resource/cloudflare')
+    const metadataBody = (await metadata.json()) as { scopes_supported: string[] }
+    expect(metadataBody.scopes_supported).toEqual(expect.arrayContaining(scopes))
+
+    const manifest = await app.request('/providers/cloudflare/manifest')
+    const manifestBody = (await manifest.json()) as { scopes: Record<string, unknown> }
+    for (const scope of scopes) {
+      expect(manifestBody.scopes[scope]).toEqual({ providerPermissions: { oauthScope: scope } })
+    }
+
+    const provider = createCloudflareOAuthProvider({
+      clientId: 'client-1',
+      clientSecret: 'secret-1',
+      redirectUri: 'https://adapters.example/oauth/cloudflare/provider/callback',
+      authorizationOrigin: 'https://dash.cloudflare.com',
+    })
+    const authorization = createCloudflareExternalAuthorization({
+      origin: 'https://adapters.example',
+      provider,
+      credentials: {} as never,
+      scopes: Object.keys(cloudflareManifest.scopes),
+    })
+    expect(authorization.scopes).toEqual(expect.arrayContaining(scopes))
+    if (!authorization.begin) throw new Error('Cloudflare authorization must define begin().')
+    const started = await authorization.begin({
+      providerState: 'state-1',
+      scopes: [...authorization.scopes],
+      authorizationDetails: [],
+    })
+    const requested = new URL(started.url).searchParams.get('scope')?.split(' ') ?? []
+    expect(requested).toEqual(expect.arrayContaining(scopes))
+  })
+
+  it('[spec: cloudflare-adapter/cloudflare-connectivity-directory] forwards Connectivity Directory reads with read, bind, or admin authority', async () => {
+    for (const scope of [
+      'connectivity-directory.read',
+      'connectivity-directory.bind',
+      'connectivity-directory.admin',
+    ]) {
+      const upstream = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init)
+        expect(request.method).toBe('GET')
+        expect(request.headers.get('authorization')).toBe('Bearer provider-access')
+        return Response.json({ success: true, result: [] })
+      })
+      const { app, credential } = fixture({ upstream, principal: principal([scope]) })
+
+      const list = await app.request('/cloudflare/accounts/account-1/connectivity/directory/services?type=http')
+      const get = await app.request('/cloudflare/accounts/account-1/connectivity/directory/services/service-1')
+
+      expect(list.status).toBe(200)
+      expect(get.status).toBe(200)
+      expect(credential).toHaveBeenCalledWith('user-1')
+      expect(upstream).toHaveBeenCalledTimes(2)
+      expect(upstream.mock.calls.map(([input]) => String(input))).toEqual([
+        'https://api.cloudflare.com/client/v4/accounts/account-1/connectivity/directory/services?type=http',
+        'https://api.cloudflare.com/client/v4/accounts/account-1/connectivity/directory/services/service-1',
+      ])
+    }
+  })
+
+  it('[spec: cloudflare-adapter/cloudflare-connectivity-directory] forwards Connectivity Directory writes with admin authority', async () => {
+    for (const [method, suffix, body] of [
+      ['POST', '/services', { type: 'http', name: 'service-1' }],
+      ['PUT', '/services/service-1', { type: 'http', name: 'service-1' }],
+      ['DELETE', '/services/service-1', null],
+    ] as const) {
+      const upstream = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(input, init)
+        expect(request.method).toBe(method)
+        expect(request.headers.get('authorization')).toBe('Bearer provider-access')
+        if (body) await expect(request.json()).resolves.toEqual(body)
+        return Response.json({ success: true, result: { id: 'service-1' } })
+      })
+      const { app, credential } = fixture({ upstream, principal: principal(['connectivity-directory.admin']) })
+
+      const response = await app.request(`/cloudflare/accounts/account-1/connectivity/directory${suffix}`, {
+        method,
+        ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
+      })
+
+      expect(response.status).toBe(200)
+      expect(credential).toHaveBeenCalledWith('user-1')
+      expect(upstream).toHaveBeenCalledTimes(1)
+      expect(String(upstream.mock.calls[0]?.[0])).toBe(
+        `https://api.cloudflare.com/client/v4/accounts/account-1/connectivity/directory${suffix}`,
+      )
+    }
+  })
+
+  it('[spec: cloudflare-adapter/cloudflare-connectivity-directory] rejects Connectivity Directory writes without admin authority and challenges missing read authority', async () => {
+    for (const scope of ['connectivity-directory.read', 'connectivity-directory.bind']) {
+      for (const [method, suffix] of [
+        ['POST', '/services'],
+        ['PUT', '/services/service-1'],
+        ['DELETE', '/services/service-1'],
+      ] as const) {
+        const upstream = vi.fn(async () => Response.json({ success: true }))
+        const { app, credential } = fixture({ upstream, principal: principal([scope]) })
+
+        const response = await app.request(`/cloudflare/accounts/account-1/connectivity/directory${suffix}`, { method })
+
+        expect(response.status).toBe(403)
+        expect(response.headers.get('www-authenticate')).toBe(
+          'DPoP error="insufficient_scope", scope="connectivity-directory.admin"',
+        )
+        expect(credential).not.toHaveBeenCalled()
+        expect(upstream).not.toHaveBeenCalled()
+      }
+    }
+
+    for (const scope of ['argotunnel.read', 'workers-scripts.write']) {
+      const upstream = vi.fn(async () => Response.json({ success: true }))
+      const { app, credential } = fixture({ upstream, principal: principal([scope]) })
+
+      const response = await app.request('/cloudflare/accounts/account-1/connectivity/directory/services')
+
+      expect(response.status).toBe(403)
+      expect(response.headers.get('www-authenticate')).toBe(
+        'DPoP error="insufficient_scope", scope="connectivity-directory.admin", DPoP error="insufficient_scope", scope="connectivity-directory.bind", DPoP error="insufficient_scope", scope="connectivity-directory.read"',
+      )
+      expect(credential).not.toHaveBeenCalled()
+      expect(upstream).not.toHaveBeenCalled()
+    }
+  })
+
+  it('[spec: cloudflare-adapter/cloudflare-connectivity-directory] fails closed when the stored provider credential predates connectivity directory scopes', async () => {
+    for (const [scope, method, path] of [
+      ['connectivity-directory.read', 'GET', '/cloudflare/accounts/account-1/connectivity/directory/services'],
+      ['connectivity-directory.admin', 'POST', '/cloudflare/accounts/account-1/connectivity/directory/services'],
+    ] as const) {
+      const upstream = vi.fn(async () => Response.json({ success: true }))
+      const credential = vi.fn(async () => ({
+        subject: 'user-1',
+        displayName: 'User One',
+        accessToken: 'provider-access',
+        refreshToken: 'provider-refresh',
+        expiresAt: Date.now() + 300_000,
+        scopes: ['argotunnel.read', 'workers-scripts.write'],
+        credentialVersion: 1,
+      }))
+      const adapter = createCloudflareAdapter(
+        {
+          origin: 'https://adapters.example',
+          clientId: 'cloudflare-client',
+          clientSecret: 'cloudflare-secret',
+          credentialEncryptionKey: 'key',
+          authorizationOrigin: 'https://dash.cloudflare.com',
+          cloudflareApiOrigin: 'https://api.cloudflare.com/client/v4',
+        },
+        {
+          authenticator: { authenticate: vi.fn(async () => principal([scope])) },
+          provider: { refresh: vi.fn() } as never,
+          credentials: { credential, replace: vi.fn() } as never,
+          audit: vi.fn(async () => undefined),
+          fetch: upstream,
+        },
+      )
+      const app = createApp([adapter])
+
+      const response = await app.request(path, {
+        method,
+        ...(method === 'POST'
+          ? {
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ type: 'http', name: 'service-1' }),
+            }
+          : {}),
+      })
+
+      expect(response.status).toBe(403)
+      await expect(response.json()).resolves.toMatchObject({
+        detail: 'The Cloudflare OAuth grant does not authorize this operation.',
+      })
+      expect(credential).toHaveBeenCalledWith('user-1')
+      expect(upstream).not.toHaveBeenCalled()
+    }
   })
 })
 

@@ -18,8 +18,8 @@ describe('generated Cloudflare OpenAPI', () => {
     expect(source.commit).toMatch(/^[a-f0-9]{40}$/)
     expect(source.openapiSha256).toMatch(/^[a-f0-9]{64}$/)
     expect(catalog.sha256).toBe(createHash('sha256').update(JSON.stringify(catalog.scopes)).digest('hex'))
-    expect(cloudflareOperations).toHaveLength(2703)
-    expect(exclusions.operations).toHaveLength(605)
+    expect(cloudflareOperations).toHaveLength(2708)
+    expect(exclusions.operations).toHaveLength(600)
     const additiveCompatibilityOperations = wranglerCompatibility.operations.filter(
       (operation: { officialOperationId?: string }) => !operation.officialOperationId,
     )
@@ -44,6 +44,65 @@ describe('generated Cloudflare OpenAPI', () => {
       expect(openapi.paths[operation.path]?.[operation.method.toLowerCase()]?.operationId).toBe(operation.operationId)
     }
     expect(Buffer.byteLength(JSON.stringify(openapi))).toBeLessThan(20 * 1024 * 1024)
+  })
+
+  it('[spec: cloudflare-adapter/cloudflare-connectivity-directory] publishes Connectivity Directory operations with separated read and write scopes', async () => {
+    const [openapi, exclusions] = await Promise.all([
+      json('public/cloudflare/openapi.json'),
+      json('providers/cloudflare/exclusions.json'),
+    ])
+    const read = ['connectivity-directory.admin', 'connectivity-directory.bind', 'connectivity-directory.read']
+    const write = ['connectivity-directory.admin']
+    const collection = '/accounts/{account_id}/connectivity/directory/services'
+    const item = `${collection}/{service_id}`
+    const expected = [
+      ['GET', collection, 'connectivity-services-list', read],
+      ['GET', item, 'connectivity-services-get', read],
+      ['POST', collection, 'connectivity-services-post', write],
+      ['PUT', item, 'connectivity-services-put', write],
+      ['DELETE', item, 'connectivity-services-delete', write],
+    ] as const
+
+    for (const [method, path, operationId, scopes] of expected) {
+      expect(cloudflareOperations.find((operation) => operation.method === method && operation.path === path)).toEqual({
+        method,
+        path,
+        operationId,
+        scopes,
+      })
+      expect(openapi.paths[path]?.[method.toLowerCase()]).toMatchObject({
+        operationId,
+        tags: ['Connectivity Services'],
+        security: scopes.map((scope) => ({ realmrootOidc: [scope] })),
+      })
+      expect(
+        exclusions.operations.some(
+          (operation: { method: string; path: string }) => operation.method === method && operation.path === path,
+        ),
+      ).toBe(false)
+    }
+
+    for (const path of [
+      '/accounts/{account_id}/slurper/source/connectivity-precheck',
+      '/accounts/{account_id}/slurper/target/connectivity-precheck',
+    ]) {
+      expect(
+        exclusions.operations.some(
+          (operation: { method: string; path: string }) => operation.method === 'PUT' && operation.path === path,
+        ),
+      ).toBe(true)
+    }
+
+    const workerPut = cloudflareOperations.find(
+      (operation) =>
+        operation.method === 'PUT' && operation.path === '/accounts/{account_id}/workers/scripts/{script_name}',
+    )
+    expect(workerPut?.scopes.some((scope) => scope.startsWith('connectivity-directory.'))).toBe(false)
+    const tunnels = cloudflareOperations.find(
+      (operation) => operation.method === 'GET' && operation.path === '/accounts/{account_id}/cfd_tunnel',
+    )
+    expect(tunnels?.scopes).toContain('argotunnel.read')
+    expect(tunnels?.scopes.some((scope) => scope.startsWith('connectivity-directory.'))).toBe(false)
   })
 
   it('publishes Zone discovery and DNS read/write commands for Restish acceptance', async () => {
