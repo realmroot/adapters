@@ -10,42 +10,58 @@ const requestSchema = z.object({
 })
 
 // The Cloudflare GraphQL Analytics API serves usage datasets under
-// viewer.accounts. The Adapter publishes only the read-only D1 usage datasets,
-// so the account-analytics.read grant can never reach a mutation or an
-// unrelated dataset. Any other GraphQL document is refused as unpublished.
-const d1AnalyticsDatasets = new Set([
-  'd1AnalyticsAdaptiveGroups',
-  'd1AnalyticsAdaptive',
-  'd1QueriesAdaptiveGroups',
-  'd1QueriesAdaptive',
+// viewer.accounts. The Adapter publishes only the read-only D1, R2, Durable
+// Object, and Workers usage datasets, so the account-analytics.read grant can
+// never reach a mutation or an unrelated dataset. Any other GraphQL document
+// is refused as unpublished.
+const analyticsDatasetScopes: ReadonlyMap<string, string> = new Map([
+  ['d1AnalyticsAdaptiveGroups', 'account-analytics.read'],
+  ['d1AnalyticsAdaptive', 'account-analytics.read'],
+  ['d1QueriesAdaptiveGroups', 'account-analytics.read'],
+  ['d1QueriesAdaptive', 'account-analytics.read'],
+  ['r2OperationsAdaptiveGroups', 'account-analytics.read'],
+  ['r2StorageAdaptiveGroups', 'account-analytics.read'],
+  ['r2BandwidthUsageAdaptiveGroups', 'account-analytics.read'],
+  ['durableObjectsInvocationsAdaptiveGroups', 'account-analytics.read'],
+  ['durableObjectsPeriodicGroups', 'account-analytics.read'],
+  ['durableObjectsStorageGroups', 'account-analytics.read'],
+  ['durableObjectsSubrequestsAdaptiveGroups', 'account-analytics.read'],
+  ['durableObjectsSqlStorageGroups', 'account-analytics.read'],
+  ['workersInvocationsAdaptive', 'account-analytics.read'],
+  ['workersInvocationsScheduled', 'account-analytics.read'],
+  ['workersSubrequestsAdaptiveGroups', 'account-analytics.read'],
 ])
+
+export type CloudflareAnalyticsQuery = { body: string; scopes: readonly string[] }
 
 /**
  * Reads and validates the body of a POST to the published Cloudflare /graphql
- * operation. Returns the original body text when it is an account-scoped,
- * read-only D1 analytics query, and null when it does not match the published
- * operation. Oversized or malformed bodies throw a bad-request problem.
+ * operation. Returns the original body text and the required scopes when it is
+ * an account-scoped, read-only analytics query over allowlisted datasets, and
+ * null when it does not match the published operation. Oversized or malformed
+ * bodies throw a bad-request problem.
  */
-export async function readD1AnalyticsQuery(request: Request): Promise<string | null> {
+export async function readAccountAnalyticsQuery(request: Request): Promise<CloudflareAnalyticsQuery | null> {
   const raw = await boundedBody(request)
-  return isD1AnalyticsReadQuery(raw) ? raw : null
+  return parseAccountAnalyticsQuery(raw)
 }
 
-function isD1AnalyticsReadQuery(raw: string): boolean {
+function parseAccountAnalyticsQuery(raw: string): CloudflareAnalyticsQuery | null {
   let body: z.infer<typeof requestSchema>
   let document: DocumentNode
   try {
     body = requestSchema.parse(JSON.parse(raw))
     document = parse(body.query)
   } catch {
-    return false
+    return null
   }
   const operation = getOperationAST(document, body.operationName ?? undefined)
-  if (operation?.operation !== 'query') return false
+  if (operation?.operation !== 'query') return null
 
+  const scopes = new Set<string>()
   const viewerFields = directFields(operation.selectionSet)
   if (!viewerFields || viewerFields.length === 0 || viewerFields.some((field) => field.name.value !== 'viewer')) {
-    return false
+    return null
   }
   for (const viewerField of viewerFields) {
     const accountFields = directFields(viewerField.selectionSet)
@@ -54,16 +70,19 @@ function isD1AnalyticsReadQuery(raw: string): boolean {
       accountFields.length === 0 ||
       accountFields.some((field) => field.name.value !== 'accounts')
     ) {
-      return false
+      return null
     }
     for (const accountsField of accountFields) {
       const datasets = directFields(accountsField.selectionSet)
-      if (!datasets || datasets.length === 0 || datasets.some((field) => !d1AnalyticsDatasets.has(field.name.value))) {
-        return false
+      if (!datasets || datasets.length === 0) return null
+      for (const dataset of datasets) {
+        const scope = analyticsDatasetScopes.get(dataset.name.value)
+        if (!scope) return null
+        scopes.add(scope)
       }
     }
   }
-  return true
+  return { body: raw, scopes: [...scopes].sort() }
 }
 
 // The published operation disallows fragments at the viewer, accounts, and
