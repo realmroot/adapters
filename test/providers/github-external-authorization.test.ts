@@ -613,6 +613,281 @@ describe('GitHub installation named by identifier', () => {
   })
 })
 
+describe('GitHub uncovered accounts at authorize', () => {
+  const existing = githubInstallation({ issues: 'write' })
+  const bonaysoft = {
+    ...githubInstallation({ issues: 'write' }),
+    id: 703,
+    htmlUrl: 'https://github.com/organizations/bonaysoft/settings/installations/703',
+    accountLogin: 'BonaySoft',
+  }
+  const detail = (fields: Record<string, unknown>) => ({
+    type: GITHUB_INSTALLATION_AUTHORIZATION_DETAIL_TYPE,
+    ...fields,
+  })
+
+  function setup(installations: ReturnType<typeof githubInstallation>[], scopes: string[] = ['metadata:read']) {
+    const connection = githubConnection(installations)
+    const connections = {
+      upsertExternalAuthorization: vi.fn(async (_user: unknown, current: typeof installations) =>
+        current.map(connectionContext),
+      ),
+    }
+    return {
+      connection,
+      connections,
+      authorization: createGitHubExternalAuthorization({
+        origin: 'https://adapter.example',
+        connection,
+        connections: connections as unknown as D1GitHubConnections,
+        oauthStore: {} as D1ExternalOAuthStore,
+        scopes,
+      }).authorization,
+    }
+  }
+
+  function complete(
+    authorization: ReturnType<typeof setup>['authorization'],
+    overrides: Partial<ExternalOAuthIntent> = {},
+  ) {
+    return authorization.complete({
+      callbackUrl: 'https://adapter.example/github/oauth/callback?code=provider-code',
+      intent: { ...intent(), scopes: ['metadata:read', 'openid'], ...overrides },
+      nextProviderState: () => 'install-state',
+    })
+  }
+
+  function expectAccessDenied(result: unknown) {
+    expect(result).toMatchObject({ type: 'error', error: 'access_denied', description: expect.any(String) })
+    return (result as { description: string }).description
+  }
+
+  it('[spec: github-adapter/github-uncovered-accounts-authorize-error] fails at authorize naming every uncovered account when several named accounts are uninstalled', async () => {
+    const { authorization, connection, connections } = setup([existing])
+    const description = expectAccessDenied(
+      await complete(authorization, {
+        authorizationDetails: [detail({ identifier: 'bonaysoft' }), detail({ identifier: 'acme' })],
+      }),
+    )
+
+    expect(description).toContain('bonaysoft')
+    expect(description).toContain('acme')
+    expect(connection.newInstallationUrl).not.toHaveBeenCalled()
+    expect(connection.accountId).not.toHaveBeenCalled()
+    expect(connections.upsertExternalAuthorization).not.toHaveBeenCalled()
+  })
+
+  it('[spec: github-adapter/github-uncovered-accounts-authorize-error] fails at authorize instead of generic install when the user has no installations and requests several accounts', async () => {
+    const { authorization, connection, connections } = setup([])
+    const description = expectAccessDenied(
+      await complete(authorization, {
+        authorizationDetails: [detail({ identifier: 'bonaysoft' }), detail({ identifier: 'acme' })],
+      }),
+    )
+
+    expect(description).toContain('bonaysoft')
+    expect(description).toContain('acme')
+    expect(connection.newInstallationUrl).not.toHaveBeenCalled()
+    expect(connections.upsertExternalAuthorization).not.toHaveBeenCalled()
+  })
+
+  it('[spec: github-adapter/github-uncovered-accounts-authorize-error] names only uncovered accounts when some requested accounts are already installed', async () => {
+    const { authorization, connection, connections } = setup([existing])
+    const description = expectAccessDenied(
+      await complete(authorization, {
+        authorizationDetails: [
+          detail({ identifier: 'RealmRoot' }),
+          detail({ identifier: 'bonaysoft' }),
+          detail({ identifier: 'acme' }),
+        ],
+      }),
+    )
+
+    expect(description).toContain('bonaysoft')
+    expect(description).toContain('acme')
+    expect(description.toLowerCase()).not.toContain('realmroot')
+    expect(connection.newInstallationUrl).not.toHaveBeenCalled()
+    expect(connections.upsertExternalAuthorization).not.toHaveBeenCalled()
+  })
+
+  it('[spec: github-adapter/github-uncovered-accounts-authorize-error] installs the single missing account when other requested accounts are already installed', async () => {
+    const authorizationDetails = [detail({ identifier: 'realmroot' }), detail({ identifier: 'bonaysoft' })]
+    const first = setup([existing])
+
+    await expect(complete(first.authorization, { authorizationDetails })).resolves.toEqual({
+      type: 'continue',
+      providerState: 'install-state',
+      stage: 'install',
+      data: {},
+      url: 'https://github.com/apps/example/installations/new/permissions?suggested_target_id=9001&state=install-state',
+    })
+    expect(first.connection.accountId).toHaveBeenCalledWith('user-token', 'bonaysoft')
+    expect(first.connections.upsertExternalAuthorization).not.toHaveBeenCalled()
+
+    const second = setup([existing, bonaysoft])
+    await expect(
+      complete(second.authorization, {
+        providerStage: 'oauth-selected',
+        providerData: { expectedInstallationId: 703 },
+        authorizationDetails,
+      }),
+    ).resolves.toMatchObject({
+      type: 'complete',
+      grant: {
+        authorizationDetails: expect.arrayContaining([
+          expect.objectContaining({ installation_id: '701', identifier: 'realmroot' }),
+          expect.objectContaining({ installation_id: '703', identifier: 'BonaySoft' }),
+        ]),
+      },
+    })
+  })
+
+  it('[spec: github-adapter/github-uncovered-accounts-authorize-error] deduplicates repeated identifiers for the same uninstalled account case-insensitively', async () => {
+    const { authorization, connection, connections } = setup([existing])
+
+    await expect(
+      complete(authorization, {
+        authorizationDetails: [detail({ identifier: 'bonaysoft' }), detail({ identifier: 'BonaySoft' })],
+      }),
+    ).resolves.toEqual({
+      type: 'continue',
+      providerState: 'install-state',
+      stage: 'install',
+      data: {},
+      url: 'https://github.com/apps/example/installations/new/permissions?suggested_target_id=9001&state=install-state',
+    })
+    expect(connection.accountId).toHaveBeenCalledTimes(1)
+    expect(connections.upsertExternalAuthorization).not.toHaveBeenCalled()
+  })
+
+  it('[spec: github-adapter/github-uncovered-accounts-authorize-error] fails at authorize when installation_id disagrees with identifier', async () => {
+    const mismatched = detail({ installation_id: '701', identifier: 'bonaysoft' })
+
+    for (const installations of [[existing], [existing, bonaysoft]]) {
+      const { authorization, connection, connections } = setup(installations)
+      const description = expectAccessDenied(await complete(authorization, { authorizationDetails: [mismatched] }))
+
+      expect(description).toContain('701')
+      expect(description).toContain('realmroot')
+      expect(description).toContain('bonaysoft')
+      expect(connection.newInstallationUrl).not.toHaveBeenCalled()
+      expect(connection.accountId).not.toHaveBeenCalled()
+      expect(connections.upsertExternalAuthorization).not.toHaveBeenCalled()
+    }
+  })
+
+  it('[spec: github-adapter/github-uncovered-accounts-authorize-error] completes when installation_id and identifier agree case-insensitively', async () => {
+    const { authorization, connection } = setup([existing])
+
+    await expect(
+      complete(authorization, {
+        authorizationDetails: [detail({ installation_id: '701', identifier: 'RealmRoot' })],
+      }),
+    ).resolves.toMatchObject({
+      type: 'complete',
+      grant: {
+        authorizationDetails: [expect.objectContaining({ installation_id: '701', identifier: 'realmroot' })],
+      },
+    })
+    expect(connection.newInstallationUrl).not.toHaveBeenCalled()
+  })
+
+  it('[spec: github-adapter/github-uncovered-accounts-authorize-error] fails at authorize when a requested installation_id is not installed', async () => {
+    const first = setup([existing])
+    const firstDescription = expectAccessDenied(
+      await complete(first.authorization, {
+        authorizationDetails: [detail({ installation_id: '999', identifier: 'bonaysoft' })],
+      }),
+    )
+
+    expect(firstDescription).toContain('999')
+    expect(firstDescription).toContain('bonaysoft')
+    expect(first.connection.newInstallationUrl).not.toHaveBeenCalled()
+    expect(first.connections.upsertExternalAuthorization).not.toHaveBeenCalled()
+
+    const second = setup([existing])
+    const secondDescription = expectAccessDenied(
+      await complete(second.authorization, {
+        authorizationDetails: [detail({ installation_id: '701' }), detail({ installation_id: '999' })],
+      }),
+    )
+
+    expect(secondDescription).toContain('999')
+    expect(second.connection.newInstallationUrl).not.toHaveBeenCalled()
+    expect(second.connections.upsertExternalAuthorization).not.toHaveBeenCalled()
+  })
+
+  it('[spec: github-adapter/github-uncovered-accounts-authorize-error] fails at authorize naming every uncovered account when a mismatch is combined with an uninstalled account', async () => {
+    const { authorization, connection, connections } = setup([existing])
+    const description = expectAccessDenied(
+      await complete(authorization, {
+        authorizationDetails: [
+          detail({ installation_id: '701', identifier: 'bonaysoft' }),
+          detail({ identifier: 'acme' }),
+        ],
+      }),
+    )
+
+    for (const expected of ['701', 'realmroot', 'bonaysoft', 'acme']) expect(description).toContain(expected)
+    expect(connection.newInstallationUrl).not.toHaveBeenCalled()
+    expect(connection.accountId).not.toHaveBeenCalled()
+    expect(connections.upsertExternalAuthorization).not.toHaveBeenCalled()
+  })
+
+  it('[spec: github-adapter/github-uncovered-accounts-authorize-error] fails closed for corrupt installation_id or identifier fields at authorize and token validation', async () => {
+    const corrupt = [
+      detail({ identifier: '' }),
+      detail({ installation_id: 'not-a-number' }),
+      detail({ installation_id: 701, identifier: 'realmroot' }),
+      detail({ installation_id: '701', identifier: '' }),
+    ]
+    const granted = [connectionContext(existing)].map(githubInstallationAuthorizationDetail)
+
+    for (const invalid of corrupt) {
+      const { authorization, connection, connections } = setup([existing])
+
+      await expect(complete(authorization, { authorizationDetails: [invalid] })).resolves.toEqual({
+        type: 'error',
+        error: 'access_denied',
+        description: expect.any(String),
+      })
+      expect(connection.newInstallationUrl).not.toHaveBeenCalled()
+      expect(connections.upsertExternalAuthorization).not.toHaveBeenCalled()
+      expect(authorization.authorizationDetailsSubset?.({ requested: [invalid], granted })).toBe(false)
+    }
+  })
+
+  it('[spec: github-adapter/github-uncovered-accounts-authorize-error] requires every targeted installation to hold the requested scopes', async () => {
+    const authorizationDetails = [detail({ identifier: 'realmroot' }), detail({ identifier: 'bonaysoft' })]
+    const readOnlyBonaysoft = {
+      ...githubInstallation({}),
+      id: 703,
+      htmlUrl: 'https://github.com/organizations/bonaysoft/settings/installations/703',
+      accountLogin: 'BonaySoft',
+    }
+    const partial = setup([existing, readOnlyBonaysoft], ['metadata:read', 'issues:write'])
+
+    await expect(
+      complete(partial.authorization, { scopes: ['issues:write', 'openid'], authorizationDetails }),
+    ).resolves.toMatchObject({
+      type: 'continue',
+      stage: 'permission-update',
+      data: expect.objectContaining({ expectedInstallationId: 703 }),
+    })
+    expect(partial.connections.upsertExternalAuthorization).not.toHaveBeenCalled()
+
+    const none = setup([githubInstallation({}), readOnlyBonaysoft], ['metadata:read', 'issues:write'])
+    await expect(
+      complete(none.authorization, { scopes: ['issues:write', 'openid'], authorizationDetails }),
+    ).resolves.toEqual({
+      type: 'error',
+      error: 'access_denied',
+      description: 'The selected GitHub installation permission update was not approved.',
+    })
+    expect(none.connections.upsertExternalAuthorization).not.toHaveBeenCalled()
+  })
+})
+
 function githubInstallation(permissions: Record<string, 'read' | 'write'>) {
   return {
     id: 701,

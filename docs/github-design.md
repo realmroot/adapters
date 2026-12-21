@@ -67,6 +67,17 @@ complete with the new installation. An install on a different account, or a
 login GitHub does not know, ends the authorization with `access_denied` and a
 description naming the accounts.
 
+GitHub's install flow handles one account per round trip, so authorize fails
+closed for anything it cannot satisfy in one install. When the request names
+several uninstalled accounts, or carries an `installation_id` that is not
+installed, disagrees with its `identifier`, or is empty or non-string, the
+Adapter ends the authorization with `access_denied` and a description naming
+every uncovered account and any mismatched installation, without opening an
+install page or storing authority. A request whose covered accounts span several
+installations requires every targeted installation to hold each requested
+scope; when more than one lacks a scope the authorization fails with
+`access_denied` instead of reviewing them one at a time.
+
 ## Installation permission upgrades
 
 GitHub does not return permission-update acceptance to the App's Setup URL.

@@ -67,6 +67,19 @@ Feature: GitHub App adapter
     But an install on a different account fails with an error that names both accounts
     And an account that does not exist on GitHub fails with an error that names it
 
+  @journey:github-uncovered-accounts-authorize-error @entrypoint:http
+  Scenario: Authorization fails at authorize time when a request names GitHub accounts the connection does not cover
+    Given a Realmroot owner has connected GitHub App installations
+    And an Agent's request carries installation details the connection does not cover
+    When the owner authorizes that request
+    Then a single identifier-only account without the App still sends the owner to GitHub's install page
+    But several identifier-only accounts without the App fail with an error that names every uncovered account
+    And an installation ID that disagrees with its identifier fails with an error that names the installation and both accounts
+    And an installation ID the connection does not cover fails with an error that names it
+    And an installation detail with an empty or non-string installation ID or identifier fails closed
+    And the error names only the accounts the connection does not cover
+    But a request covered by several installations requires every one of them to hold the requested scopes
+
   @journey:github-identifier-exchange @entrypoint:http
   Scenario: A token request names its installation by identifier
     Given a Realmroot owner's connection covers an installation on an account
