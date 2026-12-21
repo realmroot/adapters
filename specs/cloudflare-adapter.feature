@@ -65,6 +65,14 @@ Feature: Cloudflare OAuth REST adapter
     And personal membership roles and permissions are omitted
     And without account read authority the adapter answers with an insufficient-scope challenge for it
 
+  @journey:cloudflare-connectivity-directory @entrypoint:http
+  Scenario: The Adapter publishes Connectivity Directory scopes for Workers VPC bindings
+    Given the Agent holds connectivity-directory.read, connectivity-directory.bind, or connectivity-directory.admin authority
+    When the Agent reads Connectivity Directory services through the Adapter
+    Then the Adapter forwards the read with the matching Provider grant
+    And the published Connectivity Directory routes advertise only admin authority for writes
+    And a request whose Agent or Provider grant lacks the required scope is refused before Cloudflare forwarding
+
   @journey:cloudflare-d1-analytics @entrypoint:http
   Scenario: The Adapter publishes an account-scoped read-only D1 analytics operation
     Given the Agent holds account-analytics.read authority
